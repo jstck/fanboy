@@ -5,7 +5,7 @@ Inside a weekly schedule, a PI controller adjusts the fan speed toward a set tem
 
 ## Hardware
 
-Board: Waveshare ESP32-C6-Zero. Fans: 12 V PC fans in parallel, either 4-pin (PWM) or 2/3-pin. Pick the type under *Fan type* on the [test page](#test-page).
+Board: Waveshare ESP32-C6-Zero. Fans: 12 V PC fans in parallel, either 4-pin (PWM) or 2/3-pin. Pick the type under *Fan type* on the Settings page.
 
 | What | GPIO | 4-pin fans | 2/3-pin fans |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Board: Waveshare ESP32-C6-Zero. Fans: 12 V PC fans in parallel, either 4-pin (PW
 | Fan tach | 19 | Pull-up to **3.3 V** (the C6 isn't 5 V tolerant). One fan's tach is enough | same |
 | Fan supply switch | 20 | Small transistor driving a high-side P-MOSFET in the fans' +12 V | Not used (held off) |
 
-- PWM runs at 25 kHz, per the 4-pin fan spec. *Invert PWM output* (default on) matches the open-collector driver. Turn it off on the test page if the GPIO drives the PWM pin or MOSFET directly.
+- PWM runs at 25 kHz, per the 4-pin fan spec. *Invert PWM output* (default on) matches the open-collector driver. Turn it off in Settings if the GPIO drives the PWM pin or MOSFET directly.
 - **4-pin fans** keep spinning at 0 % PWM, so the firmware switches the 12 V supply off whenever the fans should stop: when idle, and in standby with *Stop fans when not needed*.
 - **2/3-pin fans** run and stop by PWM alone. They may not start at low duty, so starting from standstill gives them a *kickstart*: a short burst at a higher duty (default 75 % for 0.5 s; bigger fans tend to need more). The tach reads garbage while the supply is PWMed. If a fan misbehaves at 25 kHz, try a low frequency (`FAN_PWM_FREQ_HZ` in `include/config.h`).
 - The tach is only for display. Nothing depends on it, so it can be left unconnected.
@@ -32,14 +32,15 @@ FANBOY_OTA_PASSWORD=... pio run -e c6-ota -t upload   # over WiFi, once it's run
 
 `secrets.h` can list any number of networks (home, bedroom, …). The device joins the strongest one in range and reconnects or switches by itself.
 
-The web UI (`web/index.html`) is gzipped into the firmware at build time by `scripts/embed_web.py`, so there's no separate filesystem upload.
+The web UI (`web/*.html`, `.css`, `.js`) is gzipped into the firmware at build time by `scripts/embed_web.py`, so there's no separate filesystem upload.
 
 ## First-time setup and tuning
 
-1. **Set the time zone** in the web UI. The default is `UTC0`, so the schedule runs at the wrong hours until you change it.
-2. **Check the fan on the [test page](#test-page).** Set *Fan type*. Make sure the speed follows the duty (if it runs backwards, toggle *Invert PWM output*), and set *Pulses per revolution* (2 for most fans). For 2/3-pin fans, check that they start reliably from 0 and adjust the kickstart if not. Then pick *Min duty*, the lowest duty at which the fans run reliably. The default of 25 % is a guess.
-3. **Choose cooling or heating** (*Fans are for*): cooling gives more fan when it's warmer than the setpoint, heating more fan when it's colder.
-4. **Tune the controller** by watching the graphs over a few nights. The defaults are only a starting point:
+1. **Set the time zone** on the Settings page. The default is `UTC0`, so the schedule runs at the wrong hours until you change it.
+2. **Set up the fan hardware** under *Fan hardware* in Settings: *Fan type*, *Pulses per revolution* (2 for most fans) and, for 2/3-pin fans, the kickstart.
+3. **Check the fan on the [Test page](#test-page).** Make sure the speed follows the duty (if it runs backwards, toggle *Invert PWM output* in Settings). For 2/3-pin fans, check that they start reliably from 0 and adjust the kickstart if not. Then pick *Min duty*, the lowest duty at which the fans run reliably. The default of 25 % is a guess.
+4. **Choose cooling or heating** (*Fans are for*): cooling gives more fan when it's warmer than the setpoint, heating more fan when it's colder.
+5. **Tune the controller** by watching the graphs over a few nights. The defaults are only a starting point:
 
    | Setting | Default |
    |---|---|
@@ -56,10 +57,13 @@ The web UI (`web/index.html`) is gzipped into the firmware at build time by `scr
 
 ## Use
 
-Open <http://fanboy.local> (or the IP printed on the serial monitor). The page shows live status and temperature and fan-duty graphs over the last 1, 6 or 24 h.
+Open <http://fanboy.local> (or the IP printed on the serial monitor). The web UI has three pages:
+- **Status** (`/`): live temperature, setpoint and fan output, the mode buttons, and graphs of temperature, fan duty and fan speed over the last 1, 6 or 24 h. Fan speed (tile and graph) shows only when there's a tach signal.
+- **Settings** (`/settings`): control, schedule, time zone and fan hardware, saved together.
+- **Test** (`/test`): manual fan control, see [below](#test-page).
 
-- **Mode:** *Auto* follows the schedule, *On* regulates now, and *Off* stops. Mode changes fade too.
-- **Schedule:** one window per weekday. If the stop time is at or before the start time, the window ends the next morning, so Mon 21:30→07:00 runs until Tuesday 07:00. *Auto* needs NTP time, so set your **time zone** as a POSIX TZ string.
+- **Mode:** *Scheduled* follows the schedule, *On* regulates now, and *Off* stops. Mode changes fade too. (In the API, *Scheduled* is `"mode":"auto"`.)
+- **Schedule:** one window per weekday. If the stop time is at or before the start time, the window ends the next morning, so Mon 21:30→07:00 runs until Tuesday 07:00. *Scheduled* needs NTP time, so set your **time zone** as a POSIX TZ string. Include the DST rules (for example `CET-1CEST,M3.5.0,M10.5.0/3`) and the schedule follows summer time.
 - **Control:** when cooling, the error is `room − setpoint`; when heating, `setpoint − room`. Kp is "% duty per °C off target". Ki slowly adds duty while the room stays off target, which removes steady-state offset. Duty is kept within [min, max]. With *Stop fans when not needed*, the fans stop after the PI has asked for 0 % for 2 min, and restart once it asks for at least min duty. Otherwise they idle at min duty.
 - **Min duty** is the lowest running duty: the fans start at it (and fade up from there) and stop from it, instead of crawling through the range below where they may stall.
 - **Sensor fault:** after 3 bad readings in a row while active, the fans run at the fault duty.
@@ -69,7 +73,7 @@ Settings are stored in NVS and survive reboots and reflashing.
 
 ### Test page
 
-<http://fanboy.local/test> (linked from the main page) shows the temperature, the sensor's ID, fan RPM and tach, and the fan output. Use it to check the hardware and try fan speeds by hand.
+<http://fanboy.local/test> shows the temperature, the sensor's ID, fan RPM and tach, and the fan output. Use it to check the hardware and try fan speeds by hand.
 
 *Enable test mode* pauses the controller and gives you manual control of the fan supply and PWM duty. It doesn't change the saved mode or settings. While test mode is on, the page renews it every second. It ends:
 - when you press *Disable test mode*, or hide or leave the page (immediately).
@@ -77,7 +81,7 @@ Settings are stored in NVS and survive reboots and reflashing.
 
 Either way the fan fades from the manual setting back to automatic control. With 2/3-pin fans there's no supply switch to control, and starting from 0 % uses the kickstart, so you can try its settings here.
 
-The test page also holds the fan hardware settings: *Fan type*, *Kickstart duty* and *time* (2/3-pin only), *Invert PWM output* and *Pulses per revolution*.
+The fan hardware settings are on the Settings page. Going there, or anywhere else, ends test mode, so set them first and then test.
 
 ### How it runs
 
@@ -85,8 +89,8 @@ The DS18B20 is sampled every 2 s. Fan control runs in its own FreeRTOS task, upd
 
 ### API
 
-- `GET /api/status`: live state, including tach, sensor ID, `fanType`, `kicking` and `test` (test mode state).
-- `GET /api/history`: 24 h of 1-min samples, with `t` as device uptime in seconds.
+- `GET /api/status`: live state, including tach, sensor ID, `fanType`, `direction`, `kicking` and `test` (test mode state).
+- `GET /api/history`: 24 h of 1-min samples, with `t` as device uptime in seconds. `rpm` is the average fan speed, or null where there was no tach reading.
 - `GET /api/settings` / `POST /api/settings`: JSON. Partial updates are fine, for example `{"mode":"off"}` or `{"setpoint":19.5}`.
 - `POST /api/test`: `{"enable":true}` starts or renews test mode, `{"enable":false}` ends it, and `{}` renews it (409 if it isn't active). `"duty":0..100` and `"on":true/false` set the manual output. Replies like `/api/status`.
 
