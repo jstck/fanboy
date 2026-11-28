@@ -6,6 +6,7 @@
 #include "history.h"
 #include "kickstart.h"
 #include "pid.h"
+#include "ping.h"
 #include "schedule.h"
 #include "settings_json.h"
 #include "tach.h"
@@ -514,6 +515,38 @@ void test_health_priority_and_led() {
     TEST_ASSERT_EQUAL(255, ledColor(p, true, 100).r);  // a problem shows even with "OK is off"
 }
 
+// ---------- monitoring ping scheduling ----------
+
+void test_ping_scheduler() {
+    PingScheduler p;  // min gap 60 s
+    const uint32_t hour = 3600;
+    TEST_ASSERT_FALSE(p.due(5, false, true, true, hour));  // no URL
+    TEST_ASSERT_FALSE(p.due(5, true, false, true, hour));  // offline
+    TEST_ASSERT_TRUE(p.due(5, true, true, true, hour));    // first ping after boot
+
+    p.result(5, false, true);  // failed: retry after the gap
+    TEST_ASSERT_FALSE(p.due(30, true, true, true, hour));
+    TEST_ASSERT_TRUE(p.due(65, true, true, true, hour));
+    p.result(65, true, true);
+
+    TEST_ASSERT_FALSE(p.due(65 + hour - 1, true, true, true, hour));  // interval
+    TEST_ASSERT_TRUE(p.due(65 + hour, true, true, true, hour));
+
+    // Health changes: right away, but not within the gap after the last attempt.
+    TEST_ASSERT_FALSE(p.due(100, true, true, false, hour));
+    TEST_ASSERT_TRUE(p.due(125, true, true, false, hour));
+    p.result(125, true, false);
+    TEST_ASSERT_FALSE(p.due(200, true, true, false, hour));  // still unhealthy: nothing new
+    TEST_ASSERT_TRUE(p.due(200, true, true, true, hour));    // recovered
+
+    // Manual request: immediately, even inside the gap.
+    p.result(200, true, true);
+    p.request();
+    TEST_ASSERT_TRUE(p.due(201, true, true, true, hour));
+    p.result(201, true, true);
+    TEST_ASSERT_FALSE(p.due(202, true, true, true, hour));
+}
+
 // ---------- history ----------
 
 void test_ring_overwrites_oldest() {
@@ -582,6 +615,13 @@ void test_settings_roundtrip() {
     TEST_ASSERT_EQUAL_STRING("", settingsFromJson(doc.as<JsonObjectConst>(), Settings{}, back).c_str());
     TEST_ASSERT_EQUAL(5, back.ledBrightness);
     TEST_ASSERT_TRUE(back.ledOkOff);
+
+    s.pingUrl = "https://hc-ping.com/abc";
+    s.pingIntervalMin = 15;
+    settingsToJson(s, doc.to<JsonObject>());
+    TEST_ASSERT_EQUAL_STRING("", settingsFromJson(doc.as<JsonObjectConst>(), Settings{}, back).c_str());
+    TEST_ASSERT_EQUAL_STRING("https://hc-ping.com/abc", back.pingUrl.c_str());
+    TEST_ASSERT_EQUAL(15, back.pingIntervalMin);
 }
 
 static std::string applyJson(const char* json, Settings& out) {
@@ -613,6 +653,11 @@ void test_settings_partial_update_and_rejects() {
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"kickSec\":-1}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"ledBrightness\":101}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"ledOkOff\":\"yes\"}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"pingUrl\":\"hc-ping.com/abc\"}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"pingUrl\":\"https://x/a b\"}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"pingIntervalMin\":0}", untouched).size());
+    Settings off;
+    TEST_ASSERT_EQUAL_STRING("", applyJson("{\"pingUrl\":\"\"}", off).c_str());  // empty = off
     TEST_ASSERT_NOT_EQUAL(0, applyJson(
         "{\"schedule\":[{\"start\":\"25:00\"},{},{},{},{},{},{}]}", untouched).size());
     TEST_ASSERT_FLOAT_WITHIN(0.001, 12, untouched.setpoint);  // failed updates don't write
@@ -655,6 +700,7 @@ int main() {
     RUN_TEST(test_tach_stop_and_restart);
     RUN_TEST(test_tach_watch);
     RUN_TEST(test_health_priority_and_led);
+    RUN_TEST(test_ping_scheduler);
     RUN_TEST(test_ring_overwrites_oldest);
     RUN_TEST(test_history_averager);
     RUN_TEST(test_settings_roundtrip);

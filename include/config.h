@@ -47,6 +47,10 @@
 #define FAN_FAIL_SEC 10
 #define FAN_FAIL_GRACE_SEC 10
 
+// ---- Monitoring pings ----
+#define PING_MIN_GAP_SEC 60     // at least this long between automatic pings (and the retry delay)
+#define PING_TIMEOUT_MS 10000
+
 // ---- Timing ----
 #define CONTROL_TICK_MS 100         // controller/fader update period
 #define SENSOR_PERIOD_MS 2000       // DS18B20 sample period

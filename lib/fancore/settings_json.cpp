@@ -37,6 +37,8 @@ void settingsToJson(const Settings& s, JsonObject o) {
     o["kickSec"] = s.kickSec;
     o["ledBrightness"] = s.ledBrightness;
     o["ledOkOff"] = s.ledOkOff;
+    o["pingUrl"] = s.pingUrl.c_str();
+    o["pingIntervalMin"] = s.pingIntervalMin;
     o["mode"] = modeName(s.mode);
     o["tz"] = s.tz.c_str();
     JsonArray days = o["schedule"].to<JsonArray>();
@@ -87,6 +89,14 @@ std::string settingsFromJson(JsonObjectConst in, const Settings& current, Settin
     if (!in["ledOkOff"].isNull()) {
         if (!in["ledOkOff"].is<bool>()) return "ledOkOff must be true/false";
         s.ledOkOff = in["ledOkOff"].as<bool>();
+    }
+    if (!in["pingUrl"].isNull()) {
+        if (!in["pingUrl"].is<const char*>()) return "pingUrl must be a string";
+        s.pingUrl = in["pingUrl"].as<const char*>();
+    }
+    if (!in["pingIntervalMin"].isNull()) {
+        if (!in["pingIntervalMin"].is<int>()) return "pingIntervalMin must be a whole number";
+        s.pingIntervalMin = in["pingIntervalMin"].as<int>();
     }
     if (!in["tachPpr"].isNull()) {
         if (!in["tachPpr"].is<int>()) return "tachPpr must be a whole number";

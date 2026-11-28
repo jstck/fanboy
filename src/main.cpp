@@ -9,6 +9,7 @@ Status status;
 History history;
 TestMode test;
 std::atomic<bool> wifiUp{false};
+PingInfo ping;
 
 static SemaphoreHandle_t mutex;
 
@@ -37,6 +38,7 @@ void setup() {
     app::startControlTask();  // fan control runs independently of networking
     app::netBegin();
     app::webBegin();
+    app::startPingTask();
 }
 
 void loop() {
