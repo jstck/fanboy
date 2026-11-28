@@ -100,7 +100,8 @@ void handleStatus(AsyncWebServerRequest* req) {
     sendJson(req, doc);
 }
 
-// {"now":<uptime>,"interval":60,"t":[uptime...],"temp":[°C|null...],"duty":[%...],"active":[0|1...]}
+// {"now":<uptime>,"interval":60,"t":[uptime...],"temp":[°C|null...],"duty":[%...],"rpm":[rpm|null...],
+//  "active":[0|1...]}
 // Written by hand to avoid building a large JsonDocument.
 void handleHistory(AsyncWebServerRequest* req) {
     std::unique_ptr<HistorySample[]> copy(new (std::nothrow) HistorySample[HISTORY_SAMPLES]);
@@ -126,6 +127,12 @@ void handleHistory(AsyncWebServerRequest* req) {
     }
     res->print("],\"duty\":[");
     for (size_t i = 0; i < n; i++) res->printf(i ? ",%u" : "%u", copy[i].duty);
+    res->print("],\"rpm\":[");
+    for (size_t i = 0; i < n; i++) {
+        if (i) res->print(',');
+        if (copy[i].rpm) res->printf("%u", copy[i].rpm);
+        else res->print("null");
+    }
     res->print("],\"active\":[");
     for (size_t i = 0; i < n; i++) res->print(i ? (copy[i].flags & 1 ? ",1" : ",0") : (copy[i].flags & 1 ? "1" : "0"));
     res->print("]}");

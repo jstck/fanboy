@@ -409,15 +409,17 @@ void test_ring_overwrites_oldest() {
 
 void test_history_averager() {
     HistoryAverager a;
-    a.add(true, 20, 10, false, 1);
-    a.add(true, 22, 30, true, 1);
-    a.add(false, 0, 50, false, 2);  // invalid temp is ignored for the temp average
+    a.add(true, 20, 10, false, 800, 1);
+    a.add(true, 22, 30, true, 1000, 1);
+    a.add(false, 0, 50, false, 0, 2);  // invalid temp / no rpm are left out of those averages
     HistorySample s = a.take(60);
     TEST_ASSERT_EQUAL(2100, s.tempCenti);
     TEST_ASSERT_EQUAL(35, s.duty);
+    TEST_ASSERT_EQUAL(900, s.rpm);
     TEST_ASSERT_EQUAL(1, s.flags);
     HistorySample empty = a.take(120);
     TEST_ASSERT_EQUAL(HistorySample::kNoTemp, empty.tempCenti);
+    TEST_ASSERT_EQUAL(0, empty.rpm);
     TEST_ASSERT_EQUAL(0, empty.flags);
 }
 

@@ -234,7 +234,7 @@ void controlTask(void*) {
             s.uptimeSec = up;
 
             avg.add(controller.haveTemp() && !controller.sensorFault(), controller.temp(), fanOn ? duty : 0,
-                    testing || controller.active(), dt);
+                    testing || controller.active(), fanOn ? s.rpm : 0, dt);
             if ((int32_t)(up - nextHistory) >= 0) {
                 app::history.push(avg.take(up));
                 nextHistory += HISTORY_INTERVAL_SEC;

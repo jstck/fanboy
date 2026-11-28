@@ -28,6 +28,7 @@ private:
 struct HistorySample {
     uint32_t uptimeSec;  // when the sample was taken (device uptime)
     int16_t tempCenti;   // °C * 100, or kNoTemp
+    uint16_t rpm;        // average fan speed while there was a tach signal, 0 = none
     uint8_t duty;        // average duty %, rounded
     uint8_t flags;       // bit0: active
     static constexpr int16_t kNoTemp = INT16_MIN;
@@ -36,10 +37,16 @@ struct HistorySample {
 // Accumulates per-tick values and averages them into one sample per interval.
 class HistoryAverager {
 public:
-    void add(bool tempValid, float temp, float duty, bool active, float dt) {
+    // rpm: 0 when there's no reading (fan off or no tach signal); those ticks
+    // don't count toward the average.
+    void add(bool tempValid, float temp, float duty, bool active, float rpm, float dt) {
         if (tempValid) {
             tempSum_ += temp * dt;
             tempW_ += dt;
+        }
+        if (rpm > 0) {
+            rpmSum_ += rpm * dt;
+            rpmW_ += dt;
         }
         dutySum_ += duty * dt;
         w_ += dt;
@@ -52,14 +59,16 @@ public:
                                  : HistorySample::kNoTemp;
         const float d = w_ > 0 ? dutySum_ / w_ : 0;
         s.duty = (uint8_t)(d + 0.5f);
+        const float r = rpmW_ > 0 ? rpmSum_ / rpmW_ + 0.5f : 0;
+        s.rpm = r > 65535 ? 65535 : (uint16_t)r;
         s.flags = active_ ? 1 : 0;
-        tempSum_ = tempW_ = dutySum_ = w_ = 0;
+        tempSum_ = tempW_ = dutySum_ = w_ = rpmSum_ = rpmW_ = 0;
         active_ = false;
         return s;
     }
 
 private:
-    float tempSum_ = 0, tempW_ = 0, dutySum_ = 0, w_ = 0;
+    float tempSum_ = 0, tempW_ = 0, dutySum_ = 0, w_ = 0, rpmSum_ = 0, rpmW_ = 0;
     bool active_ = false;
 };
 
