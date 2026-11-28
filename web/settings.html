@@ -36,7 +36,8 @@
       </div>
       <div class="hint">Cooling: more fan when it's warmer than the setpoint (fresh air into a warm room). Heating: more fan when it's colder.
         Min duty is the lowest running duty: the fans start and stop there instead of crawling below it, where they may stall.
-        Without "stop", the fans hold at min duty during the schedule even when the setpoint is reached. With it, they stop.</div>
+        Without "stop", the fans hold at min duty during the schedule even when the setpoint is reached. With it, they stop.
+        If the sensor fails, the fans keep the duty they last regulated to; the sensor-fault duty is only for a sensor that never gave a reading since boot.</div>
     </section>
 
     <section class="card">

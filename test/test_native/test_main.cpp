@@ -270,6 +270,19 @@ void test_controller_auto_needs_time_sync() {
     TEST_ASSERT_FALSE(c.active());
 }
 
+void test_controller_clock_fallback_runs_auto_as_on() {
+    Controller c;
+    Settings s = testSettings();
+    ControlInput in = tick(hm(12, 0), 25);  // outside the window, but no clock anyway
+    in.timeValid = false;
+    in.clockFallback = true;
+    c.update(s, in);
+    TEST_ASSERT_TRUE(c.active());
+    // Once the clock is set, the schedule decides again (12:00 is outside it).
+    c.update(s, tick(hm(12, 0), 25));
+    TEST_ASSERT_FALSE(c.active());
+}
+
 void test_controller_sensor_fault_fallback() {
     Controller c;
     Settings s = testSettings();
@@ -284,11 +297,59 @@ void test_controller_sensor_fault_fallback() {
     c.update(s, tick(hm(22, 0), 0, false));  // third
     TEST_ASSERT_TRUE(c.sensorFault());
     TEST_ASSERT_EQUAL(State::Fault, c.state());
-    TEST_ASSERT_FLOAT_WITHIN(0.01, 40, c.duty());
+    TEST_ASSERT_TRUE(c.holding());
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 30, c.duty());  // holds the last duty, not fallbackDuty
 
-    c.update(s, tick(hm(22, 0), 21));  // recovers on next good read
+    c.update(s, tick(hm(22, 0), 21));  // recovers on the next good read
     TEST_ASSERT_FALSE(c.sensorFault());
     TEST_ASSERT_EQUAL(State::Regulating, c.state());
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 30, c.duty());
+}
+
+void test_controller_sensor_recovery_is_bumpless() {
+    Controller c;
+    Settings s = testSettings();
+    s.fadeSec = 0;
+    s.ki = 0.1f;
+    run(c, s, 100, hm(22, 0), 21);  // P 30 + integral ~10
+    const float before = c.duty();
+    TEST_ASSERT_TRUE(before > 39);
+    run(c, s, 3, hm(22, 0), 0, false);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, before, c.duty());  // held
+    // Back at 20.5 °C. A fresh PI would give 15 %; instead it continues from
+    // the held duty, with the integral taking up the difference.
+    c.update(s, tick(hm(22, 0), 20.5f));
+    TEST_ASSERT_EQUAL(State::Regulating, c.state());
+    TEST_ASSERT_FLOAT_WITHIN(0.1, before, c.duty());
+}
+
+void test_controller_sensor_fault_hold_details() {
+    Settings s = testSettings();
+    s.fadeSec = 0;
+
+    // No good reading since boot: fallbackDuty.
+    Controller boot;
+    run(boot, s, 3, hm(22, 0), 0, false);
+    TEST_ASSERT_EQUAL(State::Fault, boot.state());
+    TEST_ASSERT_FALSE(boot.holding());
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 40, boot.duty());
+
+    // Demand was 0 (room cool): holds min duty.
+    Controller cool;
+    run(cool, s, 3, hm(22, 0), 19);
+    run(cool, s, 3, hm(22, 0), 0, false);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 25, cool.duty());
+
+    // The held duty survives an inactive spell: the next window uses it.
+    Controller c;
+    run(c, s, 3, hm(22, 0), 21);  // 30 %
+    run(c, s, 3, hm(8, 0), 21, true, TUE);  // window over
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 0, c.duty());
+    run(c, s, 3, hm(8, 0), 0, false, TUE);  // sensor dies during the day
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 0, c.duty());
+    s.schedule.days[TUE] = {true, (uint16_t)hm(21, 0), (uint16_t)hm(7, 0)};
+    run(c, s, 1, hm(21, 0), 0, false, TUE);  // next window starts
+    TEST_ASSERT_EQUAL(State::Fault, c.state());
     TEST_ASSERT_FLOAT_WITHIN(0.01, 30, c.duty());
 }
 
@@ -518,6 +579,9 @@ int main() {
     RUN_TEST(test_controller_heating_direction);
     RUN_TEST(test_controller_auto_needs_time_sync);
     RUN_TEST(test_controller_sensor_fault_fallback);
+    RUN_TEST(test_controller_sensor_fault_hold_details);
+    RUN_TEST(test_controller_sensor_recovery_is_bumpless);
+    RUN_TEST(test_controller_clock_fallback_runs_auto_as_on);
     RUN_TEST(test_controller_allow_stop_hysteresis);
     RUN_TEST(test_controller_resume_fades_out_when_off);
     RUN_TEST(test_controller_resume_fades_to_pid_target);

@@ -32,6 +32,11 @@
 // this long after the last one.
 #define TEST_LEASE_MS 5000
 
+// ---- Degraded operation ----
+// If the clock still isn't set this long after boot (no WiFi or no NTP),
+// Scheduled mode regulates as if On until it is.
+#define TIME_WAIT_SEC 120
+
 // ---- Timing ----
 #define CONTROL_TICK_MS 100         // controller/fader update period
 #define SENSOR_PERIOD_MS 2000       // DS18B20 sample period

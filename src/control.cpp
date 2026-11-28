@@ -167,6 +167,7 @@ void controlTask(void*) {
             app::Guard g;
             const time_t now = time(nullptr);
             in.timeValid = now > 1700000000;  // NTP has synced
+            in.clockFallback = !in.timeValid && up >= TIME_WAIT_SEC;
             if (in.timeValid) {
                 struct tm lt;
                 localtime_r(&now, &lt);
