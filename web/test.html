@@ -17,6 +17,11 @@
 .duty { display: flex; align-items: baseline; gap: 6px; }
 .duty input { width: 110px; font-size: 26px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; padding: 2px 10px; }
 .duty span { font-size: 20px; color: var(--muted); }
+.btn.plain { background: var(--line); color: var(--fg); padding: 7px 14px; font-weight: 500; }
+#swChart { height: 260px; margin-top: 6px; }
+.swtable { max-height: 280px; overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.swtable th { position: sticky; top: 0; background: var(--card); }
+.swtable td, .swtable th { text-align: right; padding: 4px 12px; font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -75,6 +80,38 @@
     <div class="hint">Enable test mode to use these. Duty is as seen by the fan, after any inversion. <span id="manualKickHint"></span></div>
     <div class="hint" id="hw"></div>
   </section>
+
+  <section class="card">
+    <h2>RPM sweep</h2>
+    <fieldset id="swForm">
+      <div class="fields">
+        <label class="f">From %<input id="swFrom" type="number" min="0" max="100" step="1" value="0"></label>
+        <label class="f">To %<input id="swTo" type="number" min="0" max="100" step="1" value="100"></label>
+        <label class="f">Step %<select id="swStep"><option>1</option><option>2</option><option selected>5</option><option>10</option></select></label>
+        <label class="f">Direction<select id="swDir">
+          <option value="up">Up</option><option value="updown" selected>Up, then down</option><option value="down">Down</option></select></label>
+        <label class="f">Settle time (s)<input id="swSettle" type="number" min="1" max="60" step="1" value="5"></label>
+        <label class="f">Measure time (s)<input id="swMeasure" type="number" min="1" max="30" step="1" value="3"></label>
+      </div>
+    </fieldset>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="swBtn" type="button">Start sweep</button>
+      <span class="meta" id="swStatus"></span>
+    </div>
+    <div class="hint">Turns on test mode, then for each duty: sets it, waits the settle time, and averages the RPM over the measure time.
+      Going down as well shows where the fans stall, which can be lower than where they start. Keep this page open and visible:
+      hiding it ends test mode and stops the sweep. <span id="swKickHint"></span></div>
+
+    <div id="swResult" hidden>
+      <div class="row" style="margin-top:14px">
+        <div class="legend" style="margin:0"><span><i style="background:var(--accent)"></i>Up</span><span><i style="background:var(--warn)"></i>Down</span></div>
+        <div style="display:flex; gap:8px"><button class="btn plain" id="swCopy" type="button">Copy CSV</button><button class="btn plain" id="swSave" type="button">Download CSV</button></div>
+      </div>
+      <svg class="chart" id="swChart"></svg>
+      <div class="hint" id="swInfo"></div>
+      <div class="swtable"><table><thead><tr><th>Duty %</th><th>RPM up</th><th>RPM down</th></tr></thead><tbody id="swBody"></tbody></table></div>
+    </div>
+  </section>
 </main>
 
 <script src="/common.js"></script>
@@ -90,6 +127,7 @@ let st = null;          // last status
 let testOn = false;     // this page believes test mode is active
 let ended = "";         // why test mode ended, shown until re-enabled
 let dragging = false, pendingDuty = null, sendTimer = null, typeTimer = null, loopTimer = null;
+let sweep = null;       // running sweep: { stop: bool }
 
 // ---------- rendering ----------
 function render(s) {
@@ -127,7 +165,8 @@ function render(s) {
   $("manualKickHint").textContent = fourPin ? "" : "Starting from 0 % uses the kickstart.";
 
   // Manual controls show the requested test values while active, else the live output.
-  $("manual").disabled = !testOn;
+  $("manual").disabled = !testOn || sweep !== null;
+  $("swKickHint").textContent = fourPin ? "" : "With 2/3-pin fans each start from 0 % gets the kickstart. To find the real start duty, set the kickstart time to 0 in Settings first.";
   const on = testOn ? s.test.on : s.fanOn;
   const duty = testOn ? s.test.duty : s.duty;
   $("sw").textContent = on ? "ON" : "OFF";
@@ -152,7 +191,9 @@ async function loop() {
   try {
     render(testOn ? await api("/api/test", {}) : await api("/api/status"));
   } catch (e) {
-    if (e.status === 409) lost("Test mode timed out (the device stopped hearing from this page), so it went back to automatic control.");
+    // Only if this page still thought it was on: a reply to a request sent
+    // before the page ended test mode itself isn't a timeout.
+    if (e.status === 409) { if (testOn) lost("Test mode timed out (the device stopped hearing from this page), so it went back to automatic control."); }
     else $("meta").textContent = "offline (" + e.message + ")";
   }
   clearTimeout(loopTimer);  // another loop() may have run meanwhile: keep only one chain
@@ -162,7 +203,7 @@ async function loop() {
 async function test(body) {
   try { render(await api("/api/test", body)); }
   catch (e) {
-    if (e.status === 409) lost("Test mode had already ended, so control is back to automatic.");
+    if (e.status === 409) { if (testOn) lost("Test mode had already ended, so control is back to automatic."); }
     else $("meta").textContent = "Error: " + e.message;
   }
 }
@@ -226,6 +267,175 @@ api("/api/settings").then(s => {
   $("hw").innerHTML = "Hardware: " + parts.join(" · ") + ' (<a href="/settings">change in Settings</a>)';
 }).catch(() => {});
 
+// ---------- RPM sweep ----------
+// Runs in the page: it drives test mode step by step and reads the RPM back.
+const SWEEP_KEY = "fanboySweep";
+let result = null;  // { when, fanType, settle, measure, up: [[duty, rpm]...], down: [...] }
+try { result = JSON.parse(localStorage.getItem(SWEEP_KEY)); } catch (e) {}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const num = id => Number($(id).value);
+
+function sweepPlan() {
+  const from = num("swFrom"), to = num("swTo"), step = num("swStep"), settle = num("swSettle"), measure = num("swMeasure");
+  if (![from, to, settle, measure].every(Number.isFinite) || from < 0 || to > 100 || from >= to)
+    return { error: "From and To must be 0–100, with From below To" };
+  if (settle < 1 || settle > 60 || measure < 1 || measure > 30) return { error: "Settle 1–60 s, measure 1–30 s" };
+  const duties = [];
+  for (let d = from; d < to; d += step) duties.push(d);
+  duties.push(to);
+  const dir = $("swDir").value;
+  const passes = dir === "up" ? [["up", duties]] : dir === "down" ? [["down", [...duties].reverse()]]
+    : [["up", duties], ["down", [...duties].reverse().slice(1)]];  // the top point is measured once
+  const n = passes.reduce((a, p) => a + p[1].length, 0);
+  return { passes, n, settle, measure, seconds: n * (settle + measure) + settle };
+}
+
+function fmtDur(s) { return s >= 90 ? Math.round(s / 60) + " min" : Math.round(s) + " s"; }
+
+function showPlan() {
+  if (sweep) return;
+  const p = sweepPlan();
+  $("swStatus").textContent = p.error || `${p.n} steps, about ${fmtDur(p.seconds)}`;
+  $("swBtn").disabled = !!p.error;
+}
+for (const id of ["swFrom", "swTo", "swStep", "swDir", "swSettle", "swMeasure"]) $(id).addEventListener("input", showPlan);
+
+// A status reply that also renews the lease. Throws (409) if test mode ended.
+const beat = async () => { const s = await api("/api/test", {}); render(s); return s; };
+
+async function runSweep() {
+  const p = sweepPlan();
+  if (p.error) return;
+  if (!testOn) {
+    ended = "";
+    await test({ enable: true });
+    if (!testOn) return;
+    loop();
+  }
+  const prev = { duty: st.test.duty, on: st.test.on };
+  sweep = { stop: false };
+  $("swForm").disabled = true;
+  $("swBtn").textContent = "Stop sweep";
+  $("swBtn").className = "btn stop";
+  render(st);
+  const previous = result;
+  result = { when: Date.now(), fanType: st.fanType, settle: p.settle, measure: p.measure, up: [], down: [] };
+  const check = () => { if (sweep.stop || !testOn) throw new Error("stopped"); };
+  let i = 0, outcome = "done";
+  try {
+    for (const [dir, duties] of p.passes) {
+      for (const d of duties) {
+        i++;
+        check();
+        await test({ duty: d, on: true });
+        // Settle (longer before the first point, the fan may start far from it).
+        const settleMs = p.settle * 1000 * (i === 1 ? 2 : 1);
+        for (let t = 0; t < settleMs; t += 250) {
+          $("swStatus").textContent = `Step ${i}/${p.n}: ${d} % ${dir}, settling…`;
+          await sleep(250);
+          check();
+        }
+        const rpms = [];
+        for (let k = 0; k < p.measure; k++) {
+          $("swStatus").textContent = `Step ${i}/${p.n}: ${d} % ${dir}, measuring…`;
+          await sleep(1000);  // the firmware updates the RPM once a second
+          check();
+          rpms.push((await beat()).rpm);
+        }
+        result[dir].push([d, rpms.reduce((a, b) => a + b, 0) / rpms.length]);
+        drawSweep();
+      }
+    }
+  } catch (e) {
+    outcome = e.status === 409 || !testOn ? "lost" : "stopped";
+  }
+  if (testOn) await test(prev);  // back to the manual setting from before the sweep
+  sweep = null;
+  $("swForm").disabled = false;
+  $("swBtn").textContent = "Start sweep";
+  $("swBtn").className = "btn";
+  if (st) render(st);
+  if (result.up.length || result.down.length) {
+    try { localStorage.setItem(SWEEP_KEY, JSON.stringify(result)); } catch (e) {}
+  } else {
+    result = previous;  // stopped before the first point: keep showing the last sweep
+  }
+  drawSweep();
+  showPlan();
+  $("swStatus").textContent = outcome === "done" ? `Done: ${result.up.length + result.down.length} points`
+    : outcome === "lost" ? "Stopped: test mode ended" : "Stopped";
+}
+
+$("swBtn").addEventListener("click", () => { if (sweep) sweep.stop = true; else runSweep(); });
+
+function drawSweep() {
+  const has = result && (result.up.length || result.down.length);
+  $("swResult").hidden = !has;
+  if (!has) return;
+
+  // Chart: RPM against duty, one line per direction.
+  const svg = $("swChart");
+  const W = svg.clientWidth || 600, H = svg.clientHeight || 260;
+  const L = 46, R = 20, T = 10, B = 34;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = "";
+  const maxRpm = Math.max(100, ...result.up.map(p => p[1]), ...result.down.map(p => p[1]));
+  const ys = niceStep(maxRpm, 5), hi = Math.ceil(maxRpm / ys) * ys;
+  const x = d => L + d / 100 * (W - L - R), y = r => T + (1 - r / hi) * (H - T - B);
+  const g = el("g", { class: "grid" }, svg);
+  for (let v = 0; v <= hi; v += ys) {
+    el("line", { x1: L, x2: W - R, y1: y(v), y2: y(v) }, g);
+    el("text", { x: L - 5, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v;
+  }
+  for (let d = 0; d <= 100; d += 10) {
+    el("line", { x1: x(d), x2: x(d), y1: T, y2: H - B }, g);
+    el("text", { x: x(d), y: H - B + 14, "text-anchor": "middle" }, svg).textContent = d + "%";
+  }
+  el("text", { x: (L + W - R) / 2, y: H - 3, "text-anchor": "middle" }, svg).textContent = "PWM duty (as seen by the fan)";
+  for (const [key, color] of [["up", "var(--accent)"], ["down", "var(--warn)"]]) {
+    const pts = result[key];
+    if (!pts.length) continue;
+    el("path", { d: pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join(""),
+      fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    for (const p of pts) el("circle", { cx: x(p[0]), cy: y(p[1]), r: 3, fill: color }, svg);
+  }
+
+  // Table: one row per duty, up and down side by side.
+  const rows = new Map();
+  for (const [d, r] of result.up) rows.set(d, [Math.round(r), ""]);
+  for (const [d, r] of result.down) (rows.get(d) || rows.set(d, ["", ""]).get(d))[1] = Math.round(r);
+  $("swBody").innerHTML = [...rows.entries()].sort((a, b) => a[0] - b[0])
+    .map(([d, [u, dn]]) => `<tr><td>${d}</td><td>${u}</td><td>${dn}</td></tr>`).join("");
+  $("swInfo").textContent = `${sweep ? "Running" : "Sweep"} from ${new Date(result.when).toLocaleString()} · ` +
+    `${result.fanType === "3pin" ? "2/3-pin" : "4-pin"} fans · settle ${result.settle} s, measure ${result.measure} s` +
+    (sweep ? "" : " · kept in this browser until the next sweep");
+}
+
+function sweepCsv() {
+  const rows = new Map();
+  for (const [d, r] of result.up) rows.set(d, [r.toFixed(0), ""]);
+  for (const [d, r] of result.down) (rows.get(d) || rows.set(d, ["", ""]).get(d))[1] = r.toFixed(0);
+  return "duty_percent,rpm_up,rpm_down\n" + [...rows.entries()].sort((a, b) => a[0] - b[0])
+    .map(([d, [u, dn]]) => `${d},${u},${dn}`).join("\n") + "\n";
+}
+$("swCopy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(sweepCsv()); $("swCopy").textContent = "Copied"; }
+  catch (e) { $("swCopy").textContent = "Copy failed"; }
+  setTimeout(() => $("swCopy").textContent = "Copy CSV", 1500);
+});
+$("swSave").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([sweepCsv()], { type: "text/csv" }));
+  const t = new Date(result.when), pad = n => String(n).padStart(2, "0");
+  a.download = `fanboy-sweep-${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}-${pad(t.getHours())}${pad(t.getMinutes())}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+window.addEventListener("resize", drawSweep);
+
+showPlan();
+drawSweep();
 loop();
 </script>
 </body>

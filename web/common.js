@@ -15,6 +15,22 @@ function fmtUptime(s) {
   return (d ? d + "d " : "") + h + "h " + m + "m";
 }
 
+// ---------- charts (SVG) ----------
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// A round grid step that splits `span` into about `target` parts.
+function niceStep(span, target) {
+  const raw = span / target, pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5, 10]) if (raw <= m * pow) return m * pow;
+  return 10 * pow;
+}
+
 // "Sat 2026-11-28 09:49 · home (-55 dBm) · up 1h 2m" from a /api/status reply.
 function metaText(s) {
   return [s.time || "time not synced", s.ssid ? s.ssid + " (" + s.rssi + " dBm)" : null, "up " + fmtUptime(s.uptime)]

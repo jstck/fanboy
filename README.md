@@ -38,7 +38,7 @@ The web UI (`web/*.html`, `.css`, `.js`) is gzipped into the firmware at build t
 
 1. **Set the time zone** on the Settings page. The default is `UTC0`, so the schedule runs at the wrong hours until you change it.
 2. **Set up the fan hardware** under *Fan hardware* in Settings: *Fan type*, *Pulses per revolution* (2 for most fans) and, for 2/3-pin fans, the kickstart.
-3. **Check the fan on the [Test page](#test-page).** Make sure the speed follows the duty (if it runs backwards, toggle *Invert PWM output* in Settings). For 2/3-pin fans, check that they start reliably from 0 and adjust the kickstart if not. Then pick *Min duty*, the lowest duty at which the fans run reliably. The default of 25 % is a guess.
+3. **Check the fan on the [Test page](#test-page).** Make sure the speed follows the duty (if it runs backwards, toggle *Invert PWM output* in Settings). For 2/3-pin fans, check that they start reliably from 0 and adjust the kickstart if not. Run an *RPM sweep* (up, then down) and set *Min duty* and *Max duty* to where the speed actually changes. The default of 25 % is a guess.
 4. **Choose cooling or heating** (*Fans are for*): cooling gives more fan when it's warmer than the setpoint, heating more fan when it's colder.
 5. **Tune the controller** by watching the graphs over a few nights. The defaults are only a starting point:
 
@@ -82,6 +82,8 @@ Settings are stored in NVS and survive reboots and reflashing.
 Either way the fan fades from the manual setting back to automatic control. With 2/3-pin fans there's no supply switch to control, and starting from 0 % uses the kickstart, so you can try its settings here.
 
 The fan hardware settings are on the Settings page. Going there, or anywhere else, ends test mode, so set them first and then test.
+
+**RPM sweep** (on the Test page) measures the fans' speed curve. It turns on test mode, then steps through the duties from *From* to *To* in steps of 1, 2, 5 or 10 %. At each step it waits the *settle time*, then averages the RPM over the *measure time*. *Up, then down* also shows where the fans stall, which can be lower than where they start. The result is a chart and a table, with *Copy CSV* and *Download CSV*. The browser keeps the last sweep until the next one. Use the flat parts at each end to pick *Min duty* and *Max duty*. The sweep runs in the browser, so keep the page open and visible: hiding it ends test mode and stops the sweep. With 2/3-pin fans, each start from 0 % gets the kickstart. To find their real start duty, set the kickstart time to 0 first.
 
 ### How it runs
 
