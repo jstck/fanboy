@@ -2,6 +2,7 @@
 #include <unity.h>
 
 #include "controller.h"
+#include "health.h"
 #include "history.h"
 #include "kickstart.h"
 #include "pid.h"
@@ -458,6 +459,61 @@ void test_tach_stop_and_restart() {
     TEST_ASSERT_FLOAT_WITHIN(0.01, 20, m.hz());
 }
 
+// ---------- health: fan failure, LED ----------
+
+static void watch(TachWatch& w, bool on, float rpm, int seconds) {
+    for (int i = 0; i < seconds * 10; i++) w.update(on, rpm, 0.1f);
+}
+
+void test_tach_watch() {
+    TachWatch w;  // grace 10 s, fail 10 s
+    // Never seen a tach signal: no alarm, however long the fan runs at 0 rpm.
+    watch(w, true, 0, 60);
+    TEST_ASSERT_FALSE(w.failed());
+    // Signal seen, then lost: failure after the fail time.
+    watch(w, true, 900, 1);
+    watch(w, true, 0, 9);
+    TEST_ASSERT_FALSE(w.failed());
+    watch(w, true, 0, 2);
+    TEST_ASSERT_TRUE(w.failed());
+    // Pulses return: cleared.
+    watch(w, true, 900, 1);
+    TEST_ASSERT_FALSE(w.failed());
+    // Fan off: no alarm, and the next start gets the grace period first.
+    watch(w, false, 0, 30);
+    TEST_ASSERT_FALSE(w.failed());
+    watch(w, true, 0, 15);  // 10 s grace + 5 s
+    TEST_ASSERT_FALSE(w.failed());
+    watch(w, true, 0, 6);
+    TEST_ASSERT_TRUE(w.failed());
+}
+
+void test_health_priority_and_led() {
+    Problems p;
+    TEST_ASSERT_EQUAL(Condition::Ok, p.worst());
+    TEST_ASSERT_FALSE(p.unhealthy());
+    p.set(Condition::TestMode, true);
+    p.set(Condition::NoWifi, true);
+    TEST_ASSERT_EQUAL(Condition::NoWifi, p.worst());
+    TEST_ASSERT_FALSE(p.unhealthy());  // neither is reported as a failure
+    p.set(Condition::SensorFault, true);
+    p.set(Condition::FanFailure, true);
+    TEST_ASSERT_EQUAL(Condition::SensorFault, p.worst());
+    TEST_ASSERT_TRUE(p.unhealthy());
+    p.set(Condition::SensorFault, false);
+    TEST_ASSERT_EQUAL(Condition::FanFailure, p.worst());
+
+    // LED: OK is green or off; brightness is squared, never 0 unless set to 0.
+    Problems ok;
+    TEST_ASSERT_TRUE(ledColor(ok, true, 100) == Rgb{});
+    TEST_ASSERT_EQUAL(255, ledColor(ok, false, 100).g);
+    TEST_ASSERT_EQUAL(64, scaleColor({255, 0, 0}, 50).r);
+    TEST_ASSERT_EQUAL(10, scaleColor({255, 0, 0}, 20).r);
+    TEST_ASSERT_EQUAL(1, scaleColor({255, 0, 0}, 1).r);
+    TEST_ASSERT_TRUE(scaleColor({255, 255, 255}, 0) == Rgb{});
+    TEST_ASSERT_EQUAL(255, ledColor(p, true, 100).r);  // a problem shows even with "OK is off"
+}
+
 // ---------- history ----------
 
 void test_ring_overwrites_oldest() {
@@ -519,6 +575,13 @@ void test_settings_roundtrip() {
     TEST_ASSERT_EQUAL(FanType::ThreePin, back.fanType);
     TEST_ASSERT_FLOAT_WITHIN(0.001, 90, back.kickDuty);
     TEST_ASSERT_FLOAT_WITHIN(0.001, 1.5, back.kickSec);
+
+    s.ledBrightness = 5;
+    s.ledOkOff = true;
+    settingsToJson(s, doc.to<JsonObject>());
+    TEST_ASSERT_EQUAL_STRING("", settingsFromJson(doc.as<JsonObjectConst>(), Settings{}, back).c_str());
+    TEST_ASSERT_EQUAL(5, back.ledBrightness);
+    TEST_ASSERT_TRUE(back.ledOkOff);
 }
 
 static std::string applyJson(const char* json, Settings& out) {
@@ -548,6 +611,8 @@ void test_settings_partial_update_and_rejects() {
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"fanType\":\"2pin\"}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"kickDuty\":101}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"kickSec\":-1}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"ledBrightness\":101}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"ledOkOff\":\"yes\"}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson(
         "{\"schedule\":[{\"start\":\"25:00\"},{},{},{},{},{},{}]}", untouched).size());
     TEST_ASSERT_FLOAT_WITHIN(0.001, 12, untouched.setpoint);  // failed updates don't write
@@ -588,6 +653,8 @@ int main() {
     RUN_TEST(test_tach_rpm_and_ppr);
     RUN_TEST(test_tach_micros_wrap);
     RUN_TEST(test_tach_stop_and_restart);
+    RUN_TEST(test_tach_watch);
+    RUN_TEST(test_health_priority_and_led);
     RUN_TEST(test_ring_overwrites_oldest);
     RUN_TEST(test_history_averager);
     RUN_TEST(test_settings_roundtrip);

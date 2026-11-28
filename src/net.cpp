@@ -53,6 +53,7 @@ void netBegin() {
 
 void netLoop() {
     const bool connected = WiFi.status() == WL_CONNECTED;
+    app::wifiUp = connected;
     if (!connected && millis() - lastAttempt > 10000) {
         lastAttempt = millis();
         // Scans and connects to the strongest known network. Blocks for a few

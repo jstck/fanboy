@@ -131,6 +131,9 @@ void controlTask(void*) {
     HistoryAverager avg;
     TachMeter tach;
     Kickstart kick;
+    TachWatch tachWatch;
+    tachWatch.graceSec = FAN_FAIL_GRACE_SEC;
+    tachWatch.failSec = FAN_FAIL_SEC;
     uint32_t last = millis(), lastTach = last;
     uint32_t nextHistory = app::uptimeSec() + HISTORY_INTERVAL_SEC;
     bool wasTesting = false;
@@ -163,6 +166,7 @@ void controlTask(void*) {
         const uint32_t up = app::uptimeSec();
         float duty;
         bool fanOn, switchOn, invert;
+        Rgb led;
         {
             app::Guard g;
             const time_t now = time(nullptr);
@@ -228,6 +232,21 @@ void controlTask(void*) {
             s.testActive = testing;
             s.testRemainingMs = testing ? (uint32_t)(app::test.untilMs - nowMs64) : 0;
             s.rpm = tach.rpm(app::settings.tachPpr);
+            tachWatch.update(fanOn, s.rpm, dt);
+            if (tachWatch.failed() && !s.problems.has(Condition::FanFailure))
+                Serial.println("fan: no tach signal while running, possible fan failure");
+
+            // Health: what the status LED shows (worst first) and monitoring reports.
+            Problems p;
+            p.set(Condition::SensorFault, controller.sensorFault());
+            p.set(Condition::FanFailure, tachWatch.failed());
+            p.set(Condition::NoWifi, !app::wifiUp);
+            p.set(Condition::NoTime, !in.timeValid && up >= TIME_WAIT_SEC);
+            p.set(Condition::TestMode, testing);
+            s.problems = p;
+            s.clockFallback = in.clockFallback && app::settings.mode == Mode::Auto;
+            s.holding = controller.holding() && !testing;
+            led = ledColor(p, app::settings.ledOkOff, app::settings.ledBrightness);
             s.tachHz = tach.hz();
             s.tachPulses = pulses;
             s.timeValid = in.timeValid;
@@ -242,6 +261,7 @@ void controlTask(void*) {
             }
         }
         fanApply(duty, switchOn, invert);
+        app::ledShow(led);
     }
 }
 

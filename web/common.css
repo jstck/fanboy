@@ -72,3 +72,6 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .msg { font-size: 13px; }
 .msg.err { color: var(--bad); } .msg.ok { color: var(--ok); }
 .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: -1px; margin-right: 6px; }
+.problems { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--warnbg); font-size: 14px;
+  display: flex; flex-direction: column; gap: 4px; }

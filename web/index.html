@@ -21,6 +21,7 @@
       <div><div class="label">Fan</div><div class="value" id="duty">–</div><div class="sub" id="dutySub">&nbsp;</div></div>
       <div id="rpmTile" hidden><div class="label">Fan speed</div><div class="value" id="rpm">–</div><div class="sub" id="rpmSub">&nbsp;</div></div>
     </div>
+    <div class="problems" id="problems" hidden></div>
     <div class="row" style="margin-top:14px">
       <div class="seg" id="modeSeg">
         <button data-mode="auto">Scheduled</button><button data-mode="on">On</button><button data-mode="off">Off</button>
@@ -70,8 +71,17 @@ function renderStatus(s) {
   $("setpoint").textContent = s.setpoint.toFixed(1) + " °C";
   $("setpointSub").textContent = s.direction === "heat" ? "heating" : "cooling";
   $("duty").textContent = s.fanOn ? Math.round(s.duty) + " %" : "off";
-  $("dutySub").textContent = s.kicking ? "kickstart"
+  $("dutySub").textContent = s.kicking ? "kickstart" : s.health.holding ? "holding (sensor fault)"
     : Math.abs(s.target - s.duty) > 0.5 ? "→ " + Math.round(s.target) + " %" : "";
+
+  // Problems, each with the colour the LED shows for it (the LED shows the first).
+  const detail = {
+    sensor_fault: s.health.holding ? ": holding the last regulated duty" : s.active ? ": running at the sensor-fault duty" : "",
+    no_time: s.health.clockFallback ? ": running as On, ignoring the schedule" : "",
+  };
+  const probs = CONDITIONS.filter(c => s.health.problems.includes(c[0]));
+  $("problems").hidden = !probs.length;
+  $("problems").innerHTML = probs.map(([n, color, label]) => `<div>${dot(color)}${label}${detail[n] || ""}</div>`).join("");
 
   // Fan speed: only once a tach signal has been seen (it's optional hardware).
   if (s.rpm > 0) seenTach = true;
@@ -80,7 +90,8 @@ function renderStatus(s) {
   $("rpmSub").textContent = s.fanOn && s.rpm === 0 ? "no tach signal" : "";
 
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === s.mode));
-  $("modeHint").textContent = s.mode === "auto" && !s.timeValid ? "No time sync yet: schedule paused" : MODE_HINT[s.mode] || "";
+  $("modeHint").textContent = s.mode !== "auto" || s.timeValid ? MODE_HINT[s.mode] || ""
+    : s.health.clockFallback ? "No time sync: regulating as On until the clock is set" : "Waiting for time sync";
   $("meta").textContent = metaText(s);
 }
 

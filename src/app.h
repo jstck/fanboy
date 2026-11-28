@@ -4,8 +4,11 @@
 
 #include <time.h>
 
+#include <atomic>
+
 #include "config.h"
 #include "controller.h"
+#include "health.h"
 #include "history.h"
 #include "settings.h"
 
@@ -33,6 +36,9 @@ struct Status {
     bool active = false;
     bool testActive = false;
     uint32_t testRemainingMs = 0;
+    fancore::Problems problems;    // active health conditions (LED shows the worst)
+    bool clockFallback = false;    // Scheduled mode running as On: no clock yet
+    bool holding = false;          // sensor fault: holding the last regulated duty
     bool timeValid = false;
     time_t now = 0;
     uint32_t uptimeSec = 0;
@@ -61,12 +67,16 @@ extern fancore::Settings settings;
 extern Status status;
 extern History history;
 extern TestMode test;
+extern std::atomic<bool> wifiUp;  // set by net.cpp
 
 uint32_t uptimeSec();
 uint64_t nowMs();  // monotonic, never wraps
 
 // control.cpp
 void startControlTask();
+// led.cpp
+void ledBegin(int brightnessPct);  // self-test: red, green, blue
+void ledShow(fancore::Rgb c);      // writes only when the colour changes
 // settings_store.cpp
 void loadSettings();                 // into app::settings (call before tasks start)
 bool saveSettings(const fancore::Settings& s);

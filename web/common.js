@@ -15,6 +15,18 @@ function fmtUptime(s) {
   return (d ? d + "d " : "") + h + "h " + m + "m";
 }
 
+// Status LED conditions, highest priority first: [name, colour, label].
+// The colours match the LED (fancore/health.h), toned for the screen.
+const CONDITIONS = [
+  ["sensor_fault", "#ef4444", "Temperature sensor fault"],
+  ["fan_failure", "#d946ef", "Fan failure: no tach signal while running"],
+  ["no_wifi", "#3b82f6", "No WiFi"],
+  ["no_time", "#eab308", "No time sync"],
+  ["test_mode", "#06b6d4", "Test mode: manual control"],
+  ["ok", "#22c55e", "All good"],
+];
+const dot = color => `<i class="dot" style="background:${color}"></i>`;
+
 // ---------- charts (SVG) ----------
 const NS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, parent) {

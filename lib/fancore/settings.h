@@ -50,6 +50,10 @@ struct Settings {
     float kickDuty = 75.0f;    // ThreePin: duty % for the kickstart from standstill
     float kickSec = 0.5f;      // ThreePin: kickstart length, 0 = no kickstart
 
+    // Status LED
+    int ledBrightness = 20;  // %, perceptual; 0 = off
+    bool ledOkOff = false;   // dark when all is well (else green)
+
     Mode mode = Mode::Auto;
     std::string tz = "UTC0";  // POSIX TZ string, e.g. "CET-1CEST,M3.5.0,M10.5.0/3"
 

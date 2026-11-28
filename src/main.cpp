@@ -8,6 +8,7 @@ fancore::Settings settings;
 Status status;
 History history;
 TestMode test;
+std::atomic<bool> wifiUp{false};
 
 static SemaphoreHandle_t mutex;
 
@@ -32,6 +33,7 @@ void setup() {
 
     app::initLock();
     app::loadSettings();
+    app::ledBegin(app::settings.ledBrightness);
     app::startControlTask();  // fan control runs independently of networking
     app::netBegin();
     app::webBegin();

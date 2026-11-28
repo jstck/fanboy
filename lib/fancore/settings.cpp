@@ -57,6 +57,7 @@ std::string validate(const Settings& s) {
     if (s.tachPpr < 1 || s.tachPpr > 8) return "tachPpr must be 1..8";
     if (!inRange(s.kickDuty, 0, 100)) return "kickDuty must be 0..100";
     if (!inRange(s.kickSec, 0, 5)) return "kickSec must be 0..5";
+    if (s.ledBrightness < 0 || s.ledBrightness > 100) return "ledBrightness must be 0..100";
     if (s.tz.empty() || s.tz.size() > 63) return "tz must be 1..63 chars";
     for (const auto& d : s.schedule.days)
         if (d.startMin >= 24 * 60 || d.stopMin >= 24 * 60) return "schedule times must be 00:00..23:59";

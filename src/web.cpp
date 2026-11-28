@@ -85,6 +85,14 @@ void handleStatus(AsyncWebServerRequest* req) {
     t["duty"] = test.duty;
     t["on"] = test.on;
     t["leaseMs"] = TEST_LEASE_MS;
+    // Health: the LED shows "condition", the worst of "problems" (worst first).
+    JsonObject h = doc["health"].to<JsonObject>();
+    h["condition"] = conditionName(st.problems.worst());
+    JsonArray probs = h["problems"].to<JsonArray>();
+    for (int i = kConditionCount - 1; i > 0; i--)
+        if (st.problems.has((Condition)i)) probs.add(conditionName((Condition)i));
+    h["clockFallback"] = st.clockFallback;
+    h["holding"] = st.holding;
     doc["timeValid"] = st.timeValid;
     if (st.timeValid) {
         char buf[32];

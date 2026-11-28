@@ -16,6 +16,12 @@
 #define FAN_SWITCH_ACTIVE_HIGH 1
 // PWM inversion (for the open-collector driver) is a setting: pwmInvert.
 
+// Status LED: the C6-Zero's onboard WS2812 RGB LED. If red and green come out
+// swapped (the boot self-test should go red, green, blue), use
+// LED_COLOR_ORDER_RGB.
+#define PIN_STATUS_LED 8
+#define STATUS_LED_ORDER LED_COLOR_ORDER_GRB
+
 // ---- Fan PWM ----
 // Intel 4-pin fan spec: 21-28 kHz. Most 2/3-pin fans also run fine with their
 // supply chopped at 25 kHz (silent, but their tach reads garbage while PWMed).
@@ -36,6 +42,10 @@
 // If the clock still isn't set this long after boot (no WiFi or no NTP),
 // Scheduled mode regulates as if On until it is.
 #define TIME_WAIT_SEC 120
+// Fan failure: once a tach signal has been seen, no pulses for FAN_FAIL_SEC
+// while the fan should run (FAN_FAIL_GRACE_SEC after it started) is a failure.
+#define FAN_FAIL_SEC 10
+#define FAN_FAIL_GRACE_SEC 10
 
 // ---- Timing ----
 #define CONTROL_TICK_MS 100         // controller/fader update period

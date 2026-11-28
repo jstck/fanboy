@@ -73,6 +73,18 @@
         Try these on the <a href="/test">Test</a> page.</div>
     </section>
 
+    <section class="card">
+      <h2>Status LED</h2>
+      <div class="fields">
+        <label class="f">Brightness % (0 = off)<input name="ledBrightness" type="number" min="0" max="100" step="1"></label>
+        <label class="f">When all is well<select name="ledOkOff">
+          <option value="false">Green</option><option value="true">Off</option></select></label>
+      </div>
+      <div class="hint" id="ledLegend"></div>
+      <div class="hint">The LED shows the first problem in this list that's active. The brightness scale follows perceived brightness.
+        At boot it shows red, green, blue in turn: if it goes green, red, blue, change <code>STATUS_LED_ORDER</code> in <code>include/config.h</code>.</div>
+    </section>
+
     <div class="savebar"><button class="btn" type="submit">Save</button><span class="msg" id="saveMsg"></span></div>
   </form>
 </main>
@@ -80,8 +92,13 @@
 <script src="/common.js"></script>
 <script>
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const NUM_FIELDS = ["setpoint", "kp", "ki", "kd", "minDuty", "maxDuty", "fadeSec", "fallbackDuty", "kickDuty", "kickSec", "tachPpr"];
+const NUM_FIELDS = ["setpoint", "kp", "ki", "kd", "minDuty", "maxDuty", "fadeSec", "fallbackDuty", "kickDuty", "kickSec", "tachPpr",
+  "ledBrightness"];
 const SELECTS = ["direction", "fanType"], CHECKS = ["allowStop", "pwmInvert"];
+const BOOL_SELECTS = ["ledOkOff"];  // true/false as a select
+
+$("ledLegend").innerHTML = CONDITIONS.map(([n, color, label]) =>
+  `<span style="white-space:nowrap; margin-right:14px">${dot(color)}${n === "ok" ? "All good (if not off)" : label.split(":")[0]}</span>`).join(" ");
 const form = $("form");
 
 $("schedBody").innerHTML = DAYS.map((d, i) =>
@@ -98,6 +115,7 @@ function fill(s) {
   for (const k of NUM_FIELDS) form.elements[k].value = s[k];
   for (const k of SELECTS) form.elements[k].value = s[k];
   for (const k of CHECKS) form.elements[k].checked = s[k];
+  for (const k of BOOL_SELECTS) form.elements[k].value = String(s[k]);
   form.elements.tz.value = s.tz;
   s.schedule.forEach((d, i) => {
     form.elements["en" + i].checked = d.en;
@@ -123,6 +141,7 @@ form.addEventListener("submit", async (ev) => {
   }
   for (const k of SELECTS) body[k] = form.elements[k].value;
   for (const k of CHECKS) body[k] = form.elements[k].checked;
+  for (const k of BOOL_SELECTS) body[k] = form.elements[k].value === "true";
   for (let i = 0; i < 7; i++)
     body.schedule.push({ en: form.elements["en" + i].checked, start: form.elements["start" + i].value, stop: form.elements["stop" + i].value });
   try {
