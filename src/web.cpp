@@ -8,7 +8,7 @@
 
 #include "app.h"
 #include "settings_json.h"
-#include "web_pages.h"  // generated from web/*.html by scripts/embed_web.py
+#include "web_pages.h"  // generated from web/* by scripts/embed_web.py
 
 using namespace fancore;
 
@@ -30,9 +30,10 @@ void sendError(AsyncWebServerRequest* req, int code, const char* msg) {
     sendJson(req, doc, code);
 }
 
-void sendPage(AsyncWebServerRequest* req, const uint8_t* gz, size_t len) {
-    AsyncWebServerResponse* res = req->beginResponse(200, "text/html", gz, len);
+void sendAsset(AsyncWebServerRequest* req, const WebAsset& a) {
+    AsyncWebServerResponse* res = req->beginResponse(200, a.type, a.gz, a.len);
     res->addHeader("Content-Encoding", "gzip");
+    res->addHeader("Cache-Control", "no-cache");  // don't serve stale pages after an update
     req->send(res);
 }
 
@@ -42,6 +43,7 @@ void handleStatus(AsyncWebServerRequest* req) {
     Mode mode;
     float setpoint;
     FanType fanType;
+    Direction direction;
     {
         app::Guard g;
         st = app::status;
@@ -49,6 +51,7 @@ void handleStatus(AsyncWebServerRequest* req) {
         mode = app::settings.mode;
         setpoint = app::settings.setpoint;
         fanType = app::settings.fanType;
+        direction = app::settings.direction;
     }
 
     JsonDocument doc;
@@ -72,6 +75,7 @@ void handleStatus(AsyncWebServerRequest* req) {
     doc["active"] = st.active;
     doc["mode"] = modeName(mode);
     doc["setpoint"] = setpoint;
+    doc["direction"] = directionName(direction);
     // Manual test mode. duty/on are the requested values, which may be newer
     // than the output above (the control task applies them within 100 ms).
     JsonObject t = doc["test"].to<JsonObject>();
@@ -218,8 +222,8 @@ void handlePostSettings(AsyncWebServerRequest* req, JsonVariant& json) {
 namespace app {
 
 void webBegin() {
-    server.on("/", HTTP_GET, [](AsyncWebServerRequest* req) { sendPage(req, WEB_INDEX_GZ, WEB_INDEX_GZ_LEN); });
-    server.on("/test", HTTP_GET, [](AsyncWebServerRequest* req) { sendPage(req, WEB_TEST_GZ, WEB_TEST_GZ_LEN); });
+    for (const WebAsset& a : WEB_ASSETS)
+        server.on(a.path, HTTP_GET, [&a](AsyncWebServerRequest* req) { sendAsset(req, a); });
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/history", HTTP_GET, handleHistory);
     server.on("/api/settings", HTTP_GET, handleGetSettings);

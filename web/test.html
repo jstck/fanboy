@@ -4,60 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fanboy · Test</title>
+<link rel="stylesheet" href="/common.css">
 <style>
-:root {
-  --bg: #f4f5f7; --card: #fff; --fg: #1d2129; --muted: #6b7280; --line: #e3e6ea;
-  --accent: #2563eb; --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --warnbg: rgba(180,83,9,.10);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111418; --card: #1a1e24; --fg: #e6e8eb; --muted: #9aa3ae; --line: #2a3038;
-    --accent: #6b9cff; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --warnbg: rgba(251,191,36,.10);
-  }
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 640px; margin: 0 auto; padding: 16px; }
-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-h1 { font-size: 20px; margin: 0; }
-h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
-a { color: var(--accent); }
-.meta { color: var(--muted); font-size: 13px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-top: 14px; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; }
-.label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-.value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.sub { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .id { white-space: nowrap; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .03em; margin-top: 2px; user-select: all; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.btn { border: 0; border-radius: 8px; padding: 10px 20px; font: inherit; font-weight: 600; cursor: pointer;
-  background: var(--accent); color: #fff; }
+.btn { padding: 10px 20px; }
 .btn.stop { background: var(--warn); }
 .btn.toggle { background: var(--line); color: var(--fg); min-width: 90px; }
 .btn.toggle.on { background: var(--ok); color: #fff; }
-.btn:disabled { opacity: .45; cursor: default; }
 .banner { margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 14px; display: none; }
 .banner.active { display: block; background: var(--warnbg); color: var(--warn); border: 1px solid var(--warn); }
 .banner.ended { display: block; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-fieldset:disabled { opacity: .5; }
-input, select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; border: 0; background: none; margin-top: 10px; }
-input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 .duty { display: flex; align-items: baseline; gap: 6px; }
 .duty input { width: 110px; font-size: 26px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; padding: 2px 10px; }
 .duty span { font-size: 20px; color: var(--muted); }
-label.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.msg { font-size: 13px; } .msg.err { color: var(--bad); } .msg.ok { color: var(--ok); }
-.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1>Fanboy · Test</h1>
-    <a href="/">← Main page</a>
+    <h1>Fanboy</h1>
+    <nav><a href="/">Status</a><a href="/settings">Settings</a><a href="/test" class="on">Test</a></nav>
   </header>
   <div class="meta" id="meta">connecting…</div>
 
@@ -107,58 +73,23 @@ label.chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
       <input type="range" id="duty" min="0" max="100" step="1">
     </fieldset>
     <div class="hint">Enable test mode to use these. Duty is as seen by the fan, after any inversion. <span id="manualKickHint"></span></div>
-  </section>
-
-  <section class="card">
-    <h2>Fan hardware (saved)</h2>
-    <div class="row">
-      <label for="fanType">Fan type</label>
-      <select id="fanType">
-        <option value="4pin">4-pin: PWM pin + supply switch</option>
-        <option value="3pin">2/3-pin: PWM on the supply, no switch</option>
-      </select>
-    </div>
-    <div id="kickRows">
-      <div class="row" style="margin-top:12px">
-        <label for="kickDuty">Kickstart duty %</label>
-        <input type="number" id="kickDuty" min="0" max="100" step="1" style="width:70px">
-      </div>
-      <div class="row" style="margin-top:12px">
-        <label for="kickSec">Kickstart time (s, 0 = off)</label>
-        <input type="number" id="kickSec" min="0" max="5" step="0.1" style="width:70px">
-      </div>
-      <div class="hint">Starting from standstill, the fans run at the kickstart duty for this long so they get going, then at the requested duty. Bigger fans tend to need more.</div>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <label class="chk"><input type="checkbox" id="inv"> Invert PWM output (inverting / open-collector driver)</label>
-    </div>
-    <div class="row" style="margin-top:12px">
-      <label for="ppr">Tach pulses per revolution</label>
-      <input type="number" id="ppr" min="1" max="8" step="1" style="width:70px">
-    </div>
-    <div class="msg" id="hwMsg"></div>
+    <div class="hint" id="hw"></div>
   </section>
 </main>
 
+<script src="/common.js"></script>
 <script>
-const $ = id => document.getElementById(id);
 const STATE = {
   idle: "Automatic · idle", fading_in: "Automatic · fading in", regulating: "Automatic · regulating",
   standby: "Automatic · standby", fading_out: "Automatic · fading out", fault: "Automatic · sensor fault",
 };
+const MODE = { auto: "scheduled", on: "on", off: "off" };
 const HEARTBEAT_MS = 1000, POLL_MS = 2000;
 
 let st = null;          // last status
 let testOn = false;     // this page believes test mode is active
 let ended = "";         // why test mode ended, shown until re-enabled
 let dragging = false, pendingDuty = null, sendTimer = null, typeTimer = null, loopTimer = null;
-
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
-  return j;
-}
 
 // ---------- rendering ----------
 function render(s) {
@@ -167,7 +98,7 @@ function render(s) {
   $("testBtn").disabled = false;
   $("testBtn").textContent = testOn ? "Disable test mode" : "Enable test mode";
   $("testBtn").className = testOn ? "btn stop" : "btn";
-  $("ctrl").textContent = testOn ? "Manual (test mode)" : (STATE[s.state] || s.state) + " · mode " + s.mode;
+  $("ctrl").textContent = testOn ? "Manual (test mode)" : (STATE[s.state] || s.state) + " · mode " + (MODE[s.mode] || s.mode);
 
   const b = $("banner");
   if (testOn) {
@@ -191,9 +122,8 @@ function render(s) {
   const fourPin = s.fanType === "4pin";
   $("out").textContent = s.fanOn ? Math.round(s.duty) + " %" : "off";
   $("outSub").textContent = s.kicking ? `kickstart · GPIO duty ${Math.round(s.pinDuty)} %`
-    : s.fanOn ? `GPIO duty ${Math.round(s.pinDuty)} %`
-    : fourPin ? `supply off · PWM ${Math.round(s.duty)} %` : `GPIO duty ${Math.round(s.pinDuty)} %`;
-  $("swRow").style.display = fourPin ? "" : "none";
+    : s.fanOn || !fourPin ? `GPIO duty ${Math.round(s.pinDuty)} %` : `supply off · PWM ${Math.round(s.duty)} %`;
+  $("swRow").hidden = !fourPin;
   $("manualKickHint").textContent = fourPin ? "" : "Starting from 0 % uses the kickstart.";
 
   // Manual controls show the requested test values while active, else the live output.
@@ -207,10 +137,7 @@ function render(s) {
     $("dutyNum").value = Math.round(duty);
   }
   $("pinDuty").textContent = `GPIO duty ${Math.round(s.pinDuty)} %`;
-
-  const up = s.uptime;
-  $("meta").textContent = [s.time || "time not synced", s.ssid ? s.ssid + " (" + s.rssi + " dBm)" : null,
-    `up ${Math.floor(up / 3600)}h ${Math.floor(up / 60) % 60}m`].filter(Boolean).join(" · ");
+  $("meta").textContent = metaText(s);
 }
 
 function lost(why) {
@@ -291,40 +218,14 @@ $("dutyNum").addEventListener("input", () => { clearTimeout(typeTimer); typeTime
 $("dutyNum").addEventListener("change", () => dutyFromBox(true));
 $("dutyNum").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
 
-// ---------- hardware settings (persistent, via /api/settings) ----------
-function fillHw(s) {
-  $("fanType").value = s.fanType;
-  $("kickRows").style.display = s.fanType === "3pin" ? "" : "none";
-  $("kickDuty").value = s.kickDuty;
-  $("kickSec").value = s.kickSec;
-  $("inv").checked = s.pwmInvert;
-  $("ppr").value = s.tachPpr;
-}
-async function saveHw(body) {
-  const m = $("hwMsg");
-  try {
-    fillHw(await api("/api/settings", body));
-    m.className = "msg ok"; m.textContent = "Saved";
-    setTimeout(() => { if (m.textContent === "Saved") m.textContent = ""; }, 2000);
-  } catch (e) {
-    m.className = "msg err"; m.textContent = e.message;
-    api("/api/settings").then(fillHw).catch(() => {});
-  }
-}
-$("fanType").addEventListener("change", e => saveHw({ fanType: e.target.value }));
-$("inv").addEventListener("change", e => saveHw({ pwmInvert: e.target.checked }));
-for (const k of ["kickDuty", "kickSec"]) $(k).addEventListener("change", e => {
-  const v = parseFloat(e.target.value);
-  if (isNaN(v)) { $("hwMsg").className = "msg err"; $("hwMsg").textContent = "Enter a number"; return; }
-  saveHw({ [k]: v });
-});
-$("ppr").addEventListener("change", e => {
-  const v = parseInt(e.target.value, 10);
-  if (isNaN(v)) { $("hwMsg").className = "msg err"; $("hwMsg").textContent = "Enter a whole number 1–8"; return; }
-  saveHw({ tachPpr: v });
-});
+// ---------- hardware summary (changed on the Settings page) ----------
+api("/api/settings").then(s => {
+  const parts = [s.fanType === "4pin" ? "4-pin fans" : "2/3-pin fans"];
+  if (s.fanType === "3pin") parts.push(s.kickSec > 0 ? `kickstart ${s.kickDuty} % for ${s.kickSec} s` : "no kickstart");
+  parts.push(s.pwmInvert ? "PWM inverted" : "PWM not inverted", `${s.tachPpr} tach pulses/rev`);
+  $("hw").innerHTML = "Hardware: " + parts.join(" · ") + ' (<a href="/settings">change in Settings</a>)';
+}).catch(() => {});
 
-api("/api/settings").then(fillHw).catch(() => {});
 loop();
 </script>
 </body>
