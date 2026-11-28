@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fanboy · Settings</title>
+<link rel="stylesheet" href="/common.css">
+<style>
+.savebar { position: sticky; bottom: 0; margin-top: 14px; padding: 12px 0; background: var(--bg);
+  display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Fanboy</h1>
+    <nav><a href="/">Status</a><a href="/settings" class="on">Settings</a><a href="/test">Test</a></nav>
+  </header>
+  <div class="meta" id="meta">&nbsp;</div>
+
+  <form id="form" autocomplete="off">
+    <section class="card">
+      <h2>Control</h2>
+      <div class="fields">
+        <label class="f">Setpoint (°C)<input name="setpoint" type="number" step="0.1"></label>
+        <label class="f">Fans are for<select name="direction">
+          <option value="cool">Cooling</option><option value="heat">Heating</option></select></label>
+        <label class="f">Kp (% per °C)<input name="kp" type="number" step="any"></label>
+        <label class="f">Ki (% per °C·s)<input name="ki" type="number" step="any"></label>
+        <label class="f">Kd (% per °C/s)<input name="kd" type="number" step="any"></label>
+        <label class="f">Min duty %<input name="minDuty" type="number" step="1"></label>
+        <label class="f">Max duty %<input name="maxDuty" type="number" step="1"></label>
+        <label class="f">Fade time (s, 0→100 %)<input name="fadeSec" type="number" step="1"></label>
+        <label class="f">Sensor-fault duty %<input name="fallbackDuty" type="number" step="1"></label>
+        <label class="f check"><input name="allowStop" type="checkbox">Stop fans when not needed</label>
+      </div>
+      <div class="hint">Cooling: more fan when it's warmer than the setpoint (fresh air into a warm room). Heating: more fan when it's colder.
+        Min duty is the lowest running duty: the fans start and stop there instead of crawling below it, where they may stall.
+        Without "stop", the fans hold at min duty during the schedule even when the setpoint is reached. With it, they stop.</div>
+    </section>
+
+    <section class="card">
+      <h2>Schedule</h2>
+      <table>
+        <thead><tr><th>Day</th><th>On</th><th>Start</th><th>Stop</th></tr></thead>
+        <tbody id="schedBody"></tbody>
+      </table>
+      <div class="hint">Used when the mode is <i>Scheduled</i>. A stop time at or before the start time ends the next morning.</div>
+    </section>
+
+    <section class="card">
+      <h2>Time zone</h2>
+      <label class="f">POSIX TZ string<input name="tz" type="text" maxlength="63" placeholder="CET-1CEST,M3.5.0,M10.5.0/3"></label>
+      <div class="hint">Include the DST rules to follow summer time. Examples: <code>CET-1CEST,M3.5.0,M10.5.0/3</code> (Central Europe),
+        <code>GMT0BST,M3.5.0/1,M10.5.0</code> (UK), <code>EST5EDT,M3.2.0,M11.1.0</code> (US Eastern), <code>UTC0</code>.</div>
+    </section>
+
+    <section class="card">
+      <h2>Fan hardware</h2>
+      <div class="fields">
+        <label class="f">Fan type<select name="fanType">
+          <option value="4pin">4-pin: PWM pin + supply switch</option>
+          <option value="3pin">2/3-pin: PWM on the supply</option></select></label>
+        <label class="f kick">Kickstart duty %<input name="kickDuty" type="number" step="1"></label>
+        <label class="f kick">Kickstart time (s, 0 = off)<input name="kickSec" type="number" step="0.1"></label>
+        <label class="f">Tach pulses per revolution<input name="tachPpr" type="number" step="1"></label>
+        <label class="f check"><input name="pwmInvert" type="checkbox">Invert PWM output</label>
+      </div>
+      <div class="hint">4-pin fans keep spinning at 0 % PWM, so their supply is switched off to stop them.
+        <span class="kick">2/3-pin fans may not start at low duty: starting from standstill, they run at the kickstart duty for the kickstart time first. Bigger fans tend to need more.</span>
+        Invert PWM for an inverting driver, such as an open-collector transistor. The tach is optional and only for display.
+        Try these on the <a href="/test">Test</a> page.</div>
+    </section>
+
+    <div class="savebar"><button class="btn" type="submit">Save</button><span class="msg" id="saveMsg"></span></div>
+  </form>
+</main>
+
+<script src="/common.js"></script>
+<script>
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const NUM_FIELDS = ["setpoint", "kp", "ki", "kd", "minDuty", "maxDuty", "fadeSec", "fallbackDuty", "kickDuty", "kickSec", "tachPpr"];
+const SELECTS = ["direction", "fanType"], CHECKS = ["allowStop", "pwmInvert"];
+const form = $("form");
+
+$("schedBody").innerHTML = DAYS.map((d, i) =>
+  `<tr><td>${d}</td><td><input type="checkbox" name="en${i}"></td>` +
+  `<td><input type="time" name="start${i}" required></td><td><input type="time" name="stop${i}" required></td></tr>`).join("");
+
+function showKick() {
+  const on = form.elements.fanType.value === "3pin";
+  document.querySelectorAll(".kick").forEach(e => e.hidden = !on);
+}
+form.elements.fanType.addEventListener("change", showKick);
+
+function fill(s) {
+  for (const k of NUM_FIELDS) form.elements[k].value = s[k];
+  for (const k of SELECTS) form.elements[k].value = s[k];
+  for (const k of CHECKS) form.elements[k].checked = s[k];
+  form.elements.tz.value = s.tz;
+  s.schedule.forEach((d, i) => {
+    form.elements["en" + i].checked = d.en;
+    form.elements["start" + i].value = d.start;
+    form.elements["stop" + i].value = d.stop;
+  });
+  showKick();
+}
+
+function setMsg(cls, text) { const m = $("saveMsg"); m.className = "msg " + cls; m.textContent = text; }
+
+form.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = { tz: form.elements.tz.value.trim(), schedule: [] };
+  for (const k of NUM_FIELDS) {
+    const v = Number(form.elements[k].value);
+    if (form.elements[k].value.trim() === "" || isNaN(v)) {
+      setMsg("err", form.elements[k].closest("label").firstChild.textContent.trim() + ": enter a number");
+      form.elements[k].focus();
+      return;
+    }
+    body[k] = v;
+  }
+  for (const k of SELECTS) body[k] = form.elements[k].value;
+  for (const k of CHECKS) body[k] = form.elements[k].checked;
+  for (let i = 0; i < 7; i++)
+    body.schedule.push({ en: form.elements["en" + i].checked, start: form.elements["start" + i].value, stop: form.elements["stop" + i].value });
+  try {
+    fill(await api("/api/settings", body));
+    setMsg("ok", "Saved");
+    setTimeout(() => { if ($("saveMsg").textContent === "Saved") $("saveMsg").textContent = ""; }, 3000);
+  } catch (e) {
+    setMsg("err", e.message);
+  }
+});
+
+api("/api/settings").then(fill).catch(e => setMsg("err", "Couldn't load settings: " + e.message));
+api("/api/status").then(s => $("meta").textContent = metaText(s)).catch(() => {});
+</script>
+</body>
+</html>
