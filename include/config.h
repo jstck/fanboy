@@ -16,11 +16,11 @@
 #define FAN_SWITCH_ACTIVE_HIGH 1
 // PWM inversion (for the open-collector driver) is a setting: pwmInvert.
 
-// Status LED: the C6-Zero's onboard WS2812 RGB LED. If red and green come out
-// swapped (the boot self-test should go red, green, blue), use
-// LED_COLOR_ORDER_RGB.
+// Status LED: the C6-Zero's onboard addressable RGB LED. It takes its data in RGB
+// order, unlike the usual WS2812 (GRB). On another board, if the boot self-test
+// goes green, red, blue instead of red, green, blue, use LED_COLOR_ORDER_GRB.
 #define PIN_STATUS_LED 8
-#define STATUS_LED_ORDER LED_COLOR_ORDER_GRB
+#define STATUS_LED_ORDER LED_COLOR_ORDER_RGB
 
 // ---- Fan PWM ----
 // Intel 4-pin fan spec: 21-28 kHz. Most 2/3-pin fans also run fine with their
