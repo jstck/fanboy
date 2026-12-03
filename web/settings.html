@@ -6,6 +6,7 @@
 <title>Fanboy · Settings</title>
 <link rel="stylesheet" href="/common.css">
 <style>
+.btn.plain { background: var(--line); color: var(--fg); font-weight: 500; }
 .savebar { position: sticky; bottom: 0; margin-top: 14px; padding: 12px 0; background: var(--bg);
   display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--line); }
 </style>
@@ -36,7 +37,8 @@
       </div>
       <div class="hint">Cooling: more fan when it's warmer than the setpoint (fresh air into a warm room). Heating: more fan when it's colder.
         Min duty is the lowest running duty: the fans start and stop there instead of crawling below it, where they may stall.
-        Without "stop", the fans hold at min duty during the schedule even when the setpoint is reached. With it, they stop.</div>
+        Without "stop", the fans hold at min duty during the schedule even when the setpoint is reached. With it, they stop.
+        If the sensor fails, the fans keep the duty they last regulated to; the sensor-fault duty is only for a sensor that never gave a reading since boot.</div>
     </section>
 
     <section class="card">
@@ -72,6 +74,34 @@
         Try these on the <a href="/test">Test</a> page.</div>
     </section>
 
+    <section class="card">
+      <h2>Status LED</h2>
+      <div class="fields">
+        <label class="f">Brightness % (0 = off)<input name="ledBrightness" type="number" min="0" max="100" step="1"></label>
+        <label class="f">When all is well<select name="ledOkOff">
+          <option value="false">Green</option><option value="true">Off</option></select></label>
+      </div>
+      <div class="hint" id="ledLegend"></div>
+      <div class="hint">The LED shows the first problem in this list that's active. The brightness scale follows perceived brightness.
+        At boot it shows red, green, blue in turn: if it goes green, red, blue, change <code>STATUS_LED_ORDER</code> in <code>include/config.h</code>.</div>
+    </section>
+
+    <section class="card">
+      <h2>Monitoring</h2>
+      <div class="fields" style="grid-template-columns: minmax(0, 3fr) minmax(120px, 1fr)">
+        <label class="f">Ping URL (empty = off)<input name="pingUrl" type="text" maxlength="200" placeholder="https://hc-ping.com/your-check-uuid"></label>
+        <label class="f">Interval (min)<input name="pingIntervalMin" type="number" min="1" max="1440" step="1"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="meta" id="pingStatus" style="margin:0">&nbsp;</span>
+        <button class="btn plain" id="pingNow" type="button">Send ping now</button>
+      </div>
+      <div class="hint">For <a href="https://healthchecks.io" target="_blank" rel="noopener">healthchecks.io</a> or anything like it.
+        The device pings this URL every interval, and at once when a problem starts or ends. While there's a sensor fault, a fan failure
+        or no time sync, it pings <code>…/fail</code> instead. If the device or its WiFi goes down, the pings stop, and the monitor
+        notices that too. Each ping carries a short status summary.</div>
+    </section>
+
     <div class="savebar"><button class="btn" type="submit">Save</button><span class="msg" id="saveMsg"></span></div>
   </form>
 </main>
@@ -79,8 +109,13 @@
 <script src="/common.js"></script>
 <script>
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const NUM_FIELDS = ["setpoint", "kp", "ki", "kd", "minDuty", "maxDuty", "fadeSec", "fallbackDuty", "kickDuty", "kickSec", "tachPpr"];
+const NUM_FIELDS = ["setpoint", "kp", "ki", "kd", "minDuty", "maxDuty", "fadeSec", "fallbackDuty", "kickDuty", "kickSec", "tachPpr",
+  "ledBrightness", "pingIntervalMin"];
 const SELECTS = ["direction", "fanType"], CHECKS = ["allowStop", "pwmInvert"];
+const BOOL_SELECTS = ["ledOkOff"];  // true/false as a select
+
+$("ledLegend").innerHTML = CONDITIONS.map(([n, color, label]) =>
+  `<span style="white-space:nowrap; margin-right:14px">${dot(color)}${n === "ok" ? "All OK (if not off)" : label.split(":")[0]}</span>`).join(" ");
 const form = $("form");
 
 $("schedBody").innerHTML = DAYS.map((d, i) =>
@@ -97,7 +132,9 @@ function fill(s) {
   for (const k of NUM_FIELDS) form.elements[k].value = s[k];
   for (const k of SELECTS) form.elements[k].value = s[k];
   for (const k of CHECKS) form.elements[k].checked = s[k];
+  for (const k of BOOL_SELECTS) form.elements[k].value = String(s[k]);
   form.elements.tz.value = s.tz;
+  form.elements.pingUrl.value = s.pingUrl;
   s.schedule.forEach((d, i) => {
     form.elements["en" + i].checked = d.en;
     form.elements["start" + i].value = d.start;
@@ -110,7 +147,7 @@ function setMsg(cls, text) { const m = $("saveMsg"); m.className = "msg " + cls;
 
 form.addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = { tz: form.elements.tz.value.trim(), schedule: [] };
+  const body = { tz: form.elements.tz.value.trim(), pingUrl: form.elements.pingUrl.value.trim(), schedule: [] };
   for (const k of NUM_FIELDS) {
     const v = Number(form.elements[k].value);
     if (form.elements[k].value.trim() === "" || isNaN(v)) {
@@ -122,6 +159,7 @@ form.addEventListener("submit", async (ev) => {
   }
   for (const k of SELECTS) body[k] = form.elements[k].value;
   for (const k of CHECKS) body[k] = form.elements[k].checked;
+  for (const k of BOOL_SELECTS) body[k] = form.elements[k].value === "true";
   for (let i = 0; i < 7; i++)
     body.schedule.push({ en: form.elements["en" + i].checked, start: form.elements["start" + i].value, stop: form.elements["stop" + i].value });
   try {
@@ -133,8 +171,37 @@ form.addEventListener("submit", async (ev) => {
   }
 });
 
+// ---------- monitoring status ----------
+function ago(s) { return s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h"; }
+function renderPing(p) {
+  $("pingNow").disabled = !p.enabled;
+  let t;
+  if (!p.enabled) t = "Off: no URL saved";
+  else if (!p.attempted) t = "No ping sent yet (waiting for WiFi, or about to send)";
+  else if (p.lastOk) t = `Last ping ${ago(p.attemptAgo)} ago: OK` + (p.lastFail ? ", reported a failure" : "");
+  else t = `Last attempt ${ago(p.attemptAgo)} ago failed: ${p.error}` + (p.okAgo != null ? ` (last success ${ago(p.okAgo)} ago)` : "");
+  $("pingStatus").textContent = t;
+}
+async function refreshStatus() {
+  try { const s = await api("/api/status"); $("meta").textContent = metaText(s); renderPing(s.ping); return s.ping; }
+  catch (e) { return null; }
+}
+$("pingNow").addEventListener("click", async () => {
+  const before = (await refreshStatus() || {}).attemptAgo;
+  try { await api("/api/ping", {}); } catch (e) { $("pingStatus").textContent = e.message; return; }
+  $("pingStatus").textContent = "Sending…";
+  // The device sends it within a second or two; HTTPS can take a few more.
+  for (let i = 0; i < 15; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    const p = await refreshStatus();
+    if (p && p.attempted && (before == null || p.attemptAgo < 3)) break;
+    $("pingStatus").textContent = "Sending…";
+  }
+});
+
 api("/api/settings").then(fill).catch(e => setMsg("err", "Couldn't load settings: " + e.message));
-api("/api/status").then(s => $("meta").textContent = metaText(s)).catch(() => {});
+refreshStatus();
+setInterval(refreshStatus, 15000);
 </script>
 </body>
 </html>

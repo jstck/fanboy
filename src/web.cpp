@@ -44,9 +44,11 @@ void handleStatus(AsyncWebServerRequest* req) {
     float setpoint;
     FanType fanType;
     Direction direction;
+    app::PingInfo ping;
     {
         app::Guard g;
         st = app::status;
+        ping = app::ping;
         test = app::test;
         mode = app::settings.mode;
         setpoint = app::settings.setpoint;
@@ -85,6 +87,27 @@ void handleStatus(AsyncWebServerRequest* req) {
     t["duty"] = test.duty;
     t["on"] = test.on;
     t["leaseMs"] = TEST_LEASE_MS;
+    // Health: the LED shows "condition", the worst of "problems" (worst first).
+    JsonObject h = doc["health"].to<JsonObject>();
+    h["condition"] = conditionName(st.problems.worst());
+    JsonArray probs = h["problems"].to<JsonArray>();
+    for (int i = kConditionCount - 1; i > 0; i--)
+        if (st.problems.has((Condition)i)) probs.add(conditionName((Condition)i));
+    h["clockFallback"] = st.clockFallback;
+    h["holding"] = st.holding;
+    // Monitoring pings. Times are seconds ago.
+    const uint32_t upNow = app::uptimeSec();
+    auto ago = [upNow](uint32_t t) { return upNow >= t ? upNow - t : 0u; };
+    JsonObject p = doc["ping"].to<JsonObject>();
+    p["enabled"] = ping.enabled;
+    p["attempted"] = ping.attempted;
+    if (ping.attempted) {
+        p["lastOk"] = ping.lastOk;
+        p["lastFail"] = ping.lastFail;
+        p["attemptAgo"] = ago(ping.lastAttemptSec);
+        p["error"] = ping.error;
+    }
+    if (ping.lastOkSec) p["okAgo"] = ago(ping.lastOkSec);
     doc["timeValid"] = st.timeValid;
     if (st.timeValid) {
         char buf[32];
@@ -227,6 +250,18 @@ void webBegin() {
     server.on("/api/status", HTTP_GET, handleStatus);
     server.on("/api/history", HTTP_GET, handleHistory);
     server.on("/api/settings", HTTP_GET, handleGetSettings);
+    server.on("/api/ping", HTTP_POST, [](AsyncWebServerRequest* req) {
+        bool enabled;
+        {
+            app::Guard g;
+            enabled = !app::settings.pingUrl.empty();
+        }
+        if (!enabled) return sendError(req, 400, "no ping URL saved");
+        app::requestPing();
+        JsonDocument doc;
+        doc["queued"] = true;
+        sendJson(req, doc, 202);
+    });
     auto* post = new AsyncCallbackJsonWebHandler("/api/settings", handlePostSettings);
     post->setMethod(HTTP_POST);
     server.addHandler(post);

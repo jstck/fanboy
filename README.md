@@ -38,7 +38,7 @@ The web UI (`web/*.html`, `.css`, `.js`) is gzipped into the firmware at build t
 
 1. **Set the time zone** on the Settings page. The default is `UTC0`, so the schedule runs at the wrong hours until you change it.
 2. **Set up the fan hardware** under *Fan hardware* in Settings: *Fan type*, *Pulses per revolution* (2 for most fans) and, for 2/3-pin fans, the kickstart.
-3. **Check the fan on the [Test page](#test-page).** Make sure the speed follows the duty (if it runs backwards, toggle *Invert PWM output* in Settings). For 2/3-pin fans, check that they start reliably from 0 and adjust the kickstart if not. Then pick *Min duty*, the lowest duty at which the fans run reliably. The default of 25 % is a guess.
+3. **Check the fan on the [Test page](#test-page).** Make sure the speed follows the duty (if it runs backwards, toggle *Invert PWM output* in Settings). For 2/3-pin fans, check that they start reliably from 0 and adjust the kickstart if not. Run an *RPM sweep* (up, then down) and set *Min duty* and *Max duty* to where the speed actually changes. The default of 25 % is a guess.
 4. **Choose cooling or heating** (*Fans are for*): cooling gives more fan when it's warmer than the setpoint, heating more fan when it's colder.
 5. **Tune the controller** by watching the graphs over a few nights. The defaults are only a starting point:
 
@@ -63,13 +63,44 @@ Open <http://fanboy.local> (or the IP printed on the serial monitor). The web UI
 - **Test** (`/test`): manual fan control, see [below](#test-page).
 
 - **Mode:** *Scheduled* follows the schedule, *On* regulates now, and *Off* stops. Mode changes fade too. (In the API, *Scheduled* is `"mode":"auto"`.)
-- **Schedule:** one window per weekday. If the stop time is at or before the start time, the window ends the next morning, so Mon 21:30→07:00 runs until Tuesday 07:00. *Scheduled* needs NTP time, so set your **time zone** as a POSIX TZ string. Include the DST rules (for example `CET-1CEST,M3.5.0,M10.5.0/3`) and the schedule follows summer time.
+- **Schedule:** one window per weekday. If the stop time is at or before the start time, the window ends the next morning, so Mon 21:30→07:00 runs until Tuesday 07:00. *Scheduled* needs NTP time (see [When things fail](#when-things-fail) for what happens without it), so set your **time zone** as a POSIX TZ string. Include the DST rules (for example `CET-1CEST,M3.5.0,M10.5.0/3`) and the schedule follows summer time.
 - **Control:** when cooling, the error is `room − setpoint`; when heating, `setpoint − room`. Kp is "% duty per °C off target". Ki slowly adds duty while the room stays off target, which removes steady-state offset. Duty is kept within [min, max]. With *Stop fans when not needed*, the fans stop after the PI has asked for 0 % for 2 min, and restart once it asks for at least min duty. Otherwise they idle at min duty.
 - **Min duty** is the lowest running duty: the fans start at it (and fade up from there) and stop from it, instead of crawling through the range below where they may stall.
-- **Sensor fault:** after 3 bad readings in a row while active, the fans run at the fault duty.
 - **History:** RAM only, 1-min averages for 24 h. It's lost on reboot.
 
 Settings are stored in NVS and survive reboots and reflashing.
+
+### When things fail
+
+The fans keep doing something sensible, and the problem shows on the Status page, on the status LED and (if set up) in monitoring:
+
+- **No WiFi or no NTP:** if the clock still isn't set 2 min after boot, *Scheduled* regulates as if *On* (better cool than not) until the time arrives. Once set, the clock keeps running if WiFi drops later, so the schedule keeps working.
+- **Temperature sensor fault** (3 bad readings in a row, or no sensor): the fans hold the duty they last regulated to, whenever the schedule says to run, assuming the room stays roughly as it was. If the sensor hasn't given a single reading since boot, they run at the *Sensor-fault duty*. When the sensor comes back, regulation continues from the held duty without a jump.
+- **Fan failure:** once a tach signal has been seen, no tach pulses for 10 s while the fans should be running (10 s after they started) is flagged as a possible fan failure. Nothing else changes. It never triggers without a tach. With 2/3-pin fans the tach reads poorly while the supply is pulsed, so this can give false alarms there.
+
+### Status LED
+
+The onboard RGB LED shows the most important active condition, as a steady colour:
+
+| Colour | Condition |
+|---|---|
+| red | Temperature sensor fault |
+| magenta | Fan failure (tach lost while running) |
+| blue | No WiFi |
+| yellow | No time sync 2 min after boot (running as *On*) |
+| cyan | Test mode (manual control) |
+| green, or off | All OK |
+
+Under *Status LED* in Settings, set the brightness (default 20 %; the scale follows perceived brightness, 0 turns the LED off) and whether "all OK" is green or dark. At boot it shows red, green, blue in turn. If it goes green, red, blue instead (a board with a different LED), change `STATUS_LED_ORDER` in `include/config.h`.
+
+### Monitoring
+
+Under *Monitoring* in Settings, enter a ping URL from [healthchecks.io](https://healthchecks.io) (or a self-hosted instance), for example `https://hc-ping.com/<uuid>`, and an interval (default 60 min). Set the check's period in healthchecks.io to match, with some grace time.
+- The device pings every interval, and at once when a problem starts or ends.
+- While there's a sensor fault, a fan failure or no time sync, it pings `<url>/fail`. Test mode isn't counted as a problem.
+- If the device or its WiFi goes down, the pings stop, and healthchecks.io alerts when one is overdue.
+- Each ping carries a short status summary (problems, temperature, duty, RPM, state, uptime, WiFi). The first ping after boot also gives the reset reason, such as "crash" or "brownout".
+- At most one automatic ping per minute; a failed one is retried after a minute. HTTPS certificates are verified. *Send ping now* sends one straight away.
 
 ### Test page
 
@@ -83,15 +114,18 @@ Either way the fan fades from the manual setting back to automatic control. With
 
 The fan hardware settings are on the Settings page. Going there, or anywhere else, ends test mode, so set them first and then test.
 
+**RPM sweep** (on the Test page) measures the fans' speed curve. It turns on test mode, then steps through the duties from *From* to *To* in steps of 1, 2, 5 or 10 %. At each step it waits the *settle time*, then averages the RPM over the *measure time*. *Up, then down* also shows where the fans stall, which can be lower than where they start. The result is a chart and a table, with *Copy CSV* and *Download CSV*. The browser keeps the last sweep until the next one. Use the flat parts at each end to pick *Min duty* and *Max duty*. The sweep runs in the browser, so keep the page open and visible: hiding it ends test mode and stops the sweep. With 2/3-pin fans, each start from 0 % gets the kickstart. To find their real start duty, set the kickstart time to 0 first.
+
 ### How it runs
 
 The DS18B20 is sampled every 2 s. Fan control runs in its own FreeRTOS task, updating every 100 ms, separate from WiFi and the web server. A WiFi reconnect, which can block for several seconds while scanning, therefore can't stall a fade or the regulation.
 
 ### API
 
-- `GET /api/status`: live state, including tach, sensor ID, `fanType`, `direction`, `kicking` and `test` (test mode state).
+- `GET /api/status`: live state, including tach, sensor ID, `fanType`, `direction`, `kicking`, `test` (test mode state), `health` (`condition` shown on the LED, all active `problems`, `clockFallback`, `holding`) and `ping` (monitoring state).
 - `GET /api/history`: 24 h of 1-min samples, with `t` as device uptime in seconds. `rpm` is the average fan speed, or null where there was no tach reading.
 - `GET /api/settings` / `POST /api/settings`: JSON. Partial updates are fine, for example `{"mode":"off"}` or `{"setpoint":19.5}`.
+- `POST /api/ping`: send a monitoring ping now (400 if no URL is saved).
 - `POST /api/test`: `{"enable":true}` starts or renews test mode, `{"enable":false}` ends it, and `{}` renews it (409 if it isn't active). `"duty":0..100` and `"on":true/false` set the manual output. Replies like `/api/status`.
 
 ## Hardware test firmware
@@ -107,7 +141,7 @@ Then open `http://fanboy-test.local` or the IP shown on the serial monitor. *Pul
 
 ## Tests
 
-The control logic (schedule, PI, fader, controller state machine, kickstart, tach RPM, settings validation) is plain C++ in `lib/fancore` and is tested on the host:
+The control logic (schedule, PI, fader, controller state machine and failure handling, kickstart, tach RPM, fan-failure detection, LED colours, ping scheduling, settings validation) is plain C++ in `lib/fancore` and is tested on the host:
 
 ```sh
 pio test -e native

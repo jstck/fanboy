@@ -38,9 +38,13 @@ void Controller::update(const Settings& s, const ControlInput& in) {
     }
     const bool fault = sensorFault();
 
+    // Auto follows the schedule. Without a clock it can't, so after a while
+    // (clockFallback) it regulates as if On: better cool than not.
     const bool want = s.mode == Mode::On ||
-                      (s.mode == Mode::Auto && in.timeValid &&
-                       scheduleActive(s.schedule, in.weekday, in.minuteOfDay));
+                      (s.mode == Mode::Auto &&
+                       (in.timeValid ? scheduleActive(s.schedule, in.weekday, in.minuteOfDay) : in.clockFallback));
+    if (wasFault_ && !fault) resume_ = true;
+    wasFault_ = fault;
 
     if (want && !active_) {
         pid_.reset();
@@ -49,6 +53,7 @@ void Controller::update(const Settings& s, const ControlInput& in) {
         fadingIn_ = true;
         stopped_ = false;
         belowTimer_ = 0;
+        resume_ = false;  // a fresh start anyway
     }
     active_ = want;
 
@@ -62,7 +67,8 @@ void Controller::update(const Settings& s, const ControlInput& in) {
         target_ = 0;
         fadingIn_ = false;
     } else if (fault) {
-        target_ = s.fallbackDuty;
+        // Keep going as before the sensor failed (assume a steady state).
+        target_ = haveHold_ ? clampf(hold_, s.minDuty, s.maxDuty) : s.fallbackDuty;
         pid_.reset();
         pidDt_ = 0;
         stopped_ = false;
@@ -73,8 +79,15 @@ void Controller::update(const Settings& s, const ControlInput& in) {
             // The PID gives more output the further the measurement is above the
             // setpoint. For heating, mirror both so being below it does that.
             const float sign = s.direction == Direction::Heat ? -1.0f : 1.0f;
+            if (resume_) {  // sensor back after a fault: continue from the held duty
+                pid_.resetTo(target_, sign * temp_, sign * s.setpoint);
+                pidDt_ = 0;
+                resume_ = false;
+            }
             raw_ = pid_.update(sign * temp_, sign * s.setpoint, pidDt_);
             pidDt_ = 0;
+            hold_ = clampf(raw_, s.minDuty, s.maxDuty);
+            haveHold_ = true;
         }
 
         if (s.allowStop) {

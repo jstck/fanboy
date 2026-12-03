@@ -2,9 +2,11 @@
 #include <unity.h>
 
 #include "controller.h"
+#include "health.h"
 #include "history.h"
 #include "kickstart.h"
 #include "pid.h"
+#include "ping.h"
 #include "schedule.h"
 #include "settings_json.h"
 #include "tach.h"
@@ -270,6 +272,19 @@ void test_controller_auto_needs_time_sync() {
     TEST_ASSERT_FALSE(c.active());
 }
 
+void test_controller_clock_fallback_runs_auto_as_on() {
+    Controller c;
+    Settings s = testSettings();
+    ControlInput in = tick(hm(12, 0), 25);  // outside the window, but no clock anyway
+    in.timeValid = false;
+    in.clockFallback = true;
+    c.update(s, in);
+    TEST_ASSERT_TRUE(c.active());
+    // Once the clock is set, the schedule decides again (12:00 is outside it).
+    c.update(s, tick(hm(12, 0), 25));
+    TEST_ASSERT_FALSE(c.active());
+}
+
 void test_controller_sensor_fault_fallback() {
     Controller c;
     Settings s = testSettings();
@@ -284,11 +299,59 @@ void test_controller_sensor_fault_fallback() {
     c.update(s, tick(hm(22, 0), 0, false));  // third
     TEST_ASSERT_TRUE(c.sensorFault());
     TEST_ASSERT_EQUAL(State::Fault, c.state());
-    TEST_ASSERT_FLOAT_WITHIN(0.01, 40, c.duty());
+    TEST_ASSERT_TRUE(c.holding());
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 30, c.duty());  // holds the last duty, not fallbackDuty
 
-    c.update(s, tick(hm(22, 0), 21));  // recovers on next good read
+    c.update(s, tick(hm(22, 0), 21));  // recovers on the next good read
     TEST_ASSERT_FALSE(c.sensorFault());
     TEST_ASSERT_EQUAL(State::Regulating, c.state());
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 30, c.duty());
+}
+
+void test_controller_sensor_recovery_is_bumpless() {
+    Controller c;
+    Settings s = testSettings();
+    s.fadeSec = 0;
+    s.ki = 0.1f;
+    run(c, s, 100, hm(22, 0), 21);  // P 30 + integral ~10
+    const float before = c.duty();
+    TEST_ASSERT_TRUE(before > 39);
+    run(c, s, 3, hm(22, 0), 0, false);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, before, c.duty());  // held
+    // Back at 20.5 °C. A fresh PI would give 15 %; instead it continues from
+    // the held duty, with the integral taking up the difference.
+    c.update(s, tick(hm(22, 0), 20.5f));
+    TEST_ASSERT_EQUAL(State::Regulating, c.state());
+    TEST_ASSERT_FLOAT_WITHIN(0.1, before, c.duty());
+}
+
+void test_controller_sensor_fault_hold_details() {
+    Settings s = testSettings();
+    s.fadeSec = 0;
+
+    // No good reading since boot: fallbackDuty.
+    Controller boot;
+    run(boot, s, 3, hm(22, 0), 0, false);
+    TEST_ASSERT_EQUAL(State::Fault, boot.state());
+    TEST_ASSERT_FALSE(boot.holding());
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 40, boot.duty());
+
+    // Demand was 0 (room cool): holds min duty.
+    Controller cool;
+    run(cool, s, 3, hm(22, 0), 19);
+    run(cool, s, 3, hm(22, 0), 0, false);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 25, cool.duty());
+
+    // The held duty survives an inactive spell: the next window uses it.
+    Controller c;
+    run(c, s, 3, hm(22, 0), 21);  // 30 %
+    run(c, s, 3, hm(8, 0), 21, true, TUE);  // window over
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 0, c.duty());
+    run(c, s, 3, hm(8, 0), 0, false, TUE);  // sensor dies during the day
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 0, c.duty());
+    s.schedule.days[TUE] = {true, (uint16_t)hm(21, 0), (uint16_t)hm(7, 0)};
+    run(c, s, 1, hm(21, 0), 0, false, TUE);  // next window starts
+    TEST_ASSERT_EQUAL(State::Fault, c.state());
     TEST_ASSERT_FLOAT_WITHIN(0.01, 30, c.duty());
 }
 
@@ -397,6 +460,93 @@ void test_tach_stop_and_restart() {
     TEST_ASSERT_FLOAT_WITHIN(0.01, 20, m.hz());
 }
 
+// ---------- health: fan failure, LED ----------
+
+static void watch(TachWatch& w, bool on, float rpm, int seconds) {
+    for (int i = 0; i < seconds * 10; i++) w.update(on, rpm, 0.1f);
+}
+
+void test_tach_watch() {
+    TachWatch w;  // grace 10 s, fail 10 s
+    // Never seen a tach signal: no alarm, however long the fan runs at 0 rpm.
+    watch(w, true, 0, 60);
+    TEST_ASSERT_FALSE(w.failed());
+    // Signal seen, then lost: failure after the fail time.
+    watch(w, true, 900, 1);
+    watch(w, true, 0, 9);
+    TEST_ASSERT_FALSE(w.failed());
+    watch(w, true, 0, 2);
+    TEST_ASSERT_TRUE(w.failed());
+    // Pulses return: cleared.
+    watch(w, true, 900, 1);
+    TEST_ASSERT_FALSE(w.failed());
+    // Fan off: no alarm, and the next start gets the grace period first.
+    watch(w, false, 0, 30);
+    TEST_ASSERT_FALSE(w.failed());
+    watch(w, true, 0, 15);  // 10 s grace + 5 s
+    TEST_ASSERT_FALSE(w.failed());
+    watch(w, true, 0, 6);
+    TEST_ASSERT_TRUE(w.failed());
+}
+
+void test_health_priority_and_led() {
+    Problems p;
+    TEST_ASSERT_EQUAL(Condition::Ok, p.worst());
+    TEST_ASSERT_FALSE(p.unhealthy());
+    p.set(Condition::TestMode, true);
+    p.set(Condition::NoWifi, true);
+    TEST_ASSERT_EQUAL(Condition::NoWifi, p.worst());
+    TEST_ASSERT_FALSE(p.unhealthy());  // neither is reported as a failure
+    p.set(Condition::SensorFault, true);
+    p.set(Condition::FanFailure, true);
+    TEST_ASSERT_EQUAL(Condition::SensorFault, p.worst());
+    TEST_ASSERT_TRUE(p.unhealthy());
+    p.set(Condition::SensorFault, false);
+    TEST_ASSERT_EQUAL(Condition::FanFailure, p.worst());
+
+    // LED: OK is green or off; brightness is squared, never 0 unless set to 0.
+    Problems ok;
+    TEST_ASSERT_TRUE(ledColor(ok, true, 100) == Rgb{});
+    TEST_ASSERT_EQUAL(255, ledColor(ok, false, 100).g);
+    TEST_ASSERT_EQUAL(64, scaleColor({255, 0, 0}, 50).r);
+    TEST_ASSERT_EQUAL(10, scaleColor({255, 0, 0}, 20).r);
+    TEST_ASSERT_EQUAL(1, scaleColor({255, 0, 0}, 1).r);
+    TEST_ASSERT_TRUE(scaleColor({255, 255, 255}, 0) == Rgb{});
+    TEST_ASSERT_EQUAL(255, ledColor(p, true, 100).r);  // a problem shows even with "OK is off"
+}
+
+// ---------- monitoring ping scheduling ----------
+
+void test_ping_scheduler() {
+    PingScheduler p;  // min gap 60 s
+    const uint32_t hour = 3600;
+    TEST_ASSERT_FALSE(p.due(5, false, true, true, hour));  // no URL
+    TEST_ASSERT_FALSE(p.due(5, true, false, true, hour));  // offline
+    TEST_ASSERT_TRUE(p.due(5, true, true, true, hour));    // first ping after boot
+
+    p.result(5, false, true);  // failed: retry after the gap
+    TEST_ASSERT_FALSE(p.due(30, true, true, true, hour));
+    TEST_ASSERT_TRUE(p.due(65, true, true, true, hour));
+    p.result(65, true, true);
+
+    TEST_ASSERT_FALSE(p.due(65 + hour - 1, true, true, true, hour));  // interval
+    TEST_ASSERT_TRUE(p.due(65 + hour, true, true, true, hour));
+
+    // Health changes: right away, but not within the gap after the last attempt.
+    TEST_ASSERT_FALSE(p.due(100, true, true, false, hour));
+    TEST_ASSERT_TRUE(p.due(125, true, true, false, hour));
+    p.result(125, true, false);
+    TEST_ASSERT_FALSE(p.due(200, true, true, false, hour));  // still unhealthy: nothing new
+    TEST_ASSERT_TRUE(p.due(200, true, true, true, hour));    // recovered
+
+    // Manual request: immediately, even inside the gap.
+    p.result(200, true, true);
+    p.request();
+    TEST_ASSERT_TRUE(p.due(201, true, true, true, hour));
+    p.result(201, true, true);
+    TEST_ASSERT_FALSE(p.due(202, true, true, true, hour));
+}
+
 // ---------- history ----------
 
 void test_ring_overwrites_oldest() {
@@ -458,6 +608,20 @@ void test_settings_roundtrip() {
     TEST_ASSERT_EQUAL(FanType::ThreePin, back.fanType);
     TEST_ASSERT_FLOAT_WITHIN(0.001, 90, back.kickDuty);
     TEST_ASSERT_FLOAT_WITHIN(0.001, 1.5, back.kickSec);
+
+    s.ledBrightness = 5;
+    s.ledOkOff = true;
+    settingsToJson(s, doc.to<JsonObject>());
+    TEST_ASSERT_EQUAL_STRING("", settingsFromJson(doc.as<JsonObjectConst>(), Settings{}, back).c_str());
+    TEST_ASSERT_EQUAL(5, back.ledBrightness);
+    TEST_ASSERT_TRUE(back.ledOkOff);
+
+    s.pingUrl = "https://hc-ping.com/abc";
+    s.pingIntervalMin = 15;
+    settingsToJson(s, doc.to<JsonObject>());
+    TEST_ASSERT_EQUAL_STRING("", settingsFromJson(doc.as<JsonObjectConst>(), Settings{}, back).c_str());
+    TEST_ASSERT_EQUAL_STRING("https://hc-ping.com/abc", back.pingUrl.c_str());
+    TEST_ASSERT_EQUAL(15, back.pingIntervalMin);
 }
 
 static std::string applyJson(const char* json, Settings& out) {
@@ -487,6 +651,13 @@ void test_settings_partial_update_and_rejects() {
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"fanType\":\"2pin\"}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"kickDuty\":101}", untouched).size());
     TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"kickSec\":-1}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"ledBrightness\":101}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"ledOkOff\":\"yes\"}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"pingUrl\":\"hc-ping.com/abc\"}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"pingUrl\":\"https://x/a b\"}", untouched).size());
+    TEST_ASSERT_NOT_EQUAL(0, applyJson("{\"pingIntervalMin\":0}", untouched).size());
+    Settings off;
+    TEST_ASSERT_EQUAL_STRING("", applyJson("{\"pingUrl\":\"\"}", off).c_str());  // empty = off
     TEST_ASSERT_NOT_EQUAL(0, applyJson(
         "{\"schedule\":[{\"start\":\"25:00\"},{},{},{},{},{},{}]}", untouched).size());
     TEST_ASSERT_FLOAT_WITHIN(0.001, 12, untouched.setpoint);  // failed updates don't write
@@ -518,12 +689,18 @@ int main() {
     RUN_TEST(test_controller_heating_direction);
     RUN_TEST(test_controller_auto_needs_time_sync);
     RUN_TEST(test_controller_sensor_fault_fallback);
+    RUN_TEST(test_controller_sensor_fault_hold_details);
+    RUN_TEST(test_controller_sensor_recovery_is_bumpless);
+    RUN_TEST(test_controller_clock_fallback_runs_auto_as_on);
     RUN_TEST(test_controller_allow_stop_hysteresis);
     RUN_TEST(test_controller_resume_fades_out_when_off);
     RUN_TEST(test_controller_resume_fades_to_pid_target);
     RUN_TEST(test_tach_rpm_and_ppr);
     RUN_TEST(test_tach_micros_wrap);
     RUN_TEST(test_tach_stop_and_restart);
+    RUN_TEST(test_tach_watch);
+    RUN_TEST(test_health_priority_and_led);
+    RUN_TEST(test_ping_scheduler);
     RUN_TEST(test_ring_overwrites_oldest);
     RUN_TEST(test_history_averager);
     RUN_TEST(test_settings_roundtrip);

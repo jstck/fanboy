@@ -18,6 +18,14 @@ public:
         havePrev_ = false;
     }
 
+    // Bumpless restart: set the integral so that, at this measurement, the
+    // output equals `output` (as far as the limits allow).
+    void resetTo(float output, float measurement, float setpoint) {
+        float i = output - kp * (measurement - setpoint);
+        integral_ = i < outMin ? outMin : (i > outMax ? outMax : i);
+        havePrev_ = false;
+    }
+
     float update(float measurement, float setpoint, float dt);
 
     float integral() const { return integral_; }

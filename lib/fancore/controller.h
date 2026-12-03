@@ -23,12 +23,14 @@ struct ControlInput {
     bool sampleValid = false;  // whether that read was valid (only meaningful if newSample)
     float temp = 0;            // °C (only meaningful if newSample && sampleValid)
     bool timeValid = false;    // wall clock synced (needed for the schedule)
+    bool clockFallback = false;  // clock never set for a while after boot: run Auto as On
     int weekday = 0;           // 0 = Monday
     int minuteOfDay = 0;
 };
 
 // Combines mode, schedule, PI, stop hysteresis, fade and sensor-fault handling
-// into one fan duty. Call update() often (e.g. every 100-200 ms) so the fade is
+// into one fan duty. On a sensor fault it holds the last regulated duty
+// (clamped to min..max), or fallbackDuty if there was no good reading yet. Call update() often (e.g. every 100-200 ms) so the fade is
 // smooth; the PI only steps when a new sensor sample arrives.
 class Controller {
 public:
@@ -49,6 +51,8 @@ public:
     bool active() const { return active_; }
     bool sensorFault() const { return badReads_ >= kFaultAfterBadReads; }
     bool haveTemp() const { return haveTemp_; }
+    // True while active with a sensor fault and holding the last regulated duty.
+    bool holding() const { return state_ == State::Fault && haveHold_; }
     float temp() const { return temp_; }
 
 private:
@@ -65,6 +69,10 @@ private:
     float target_ = 0;
     float pidDt_ = 0;
     float belowTimer_ = 0;
+    bool haveHold_ = false;  // hold_ is set (a good reading while active since boot)
+    float hold_ = 0;         // PI demand at the last good reading, clamped to min..max
+    bool wasFault_ = false;
+    bool resume_ = false;    // fault just cleared: restart the PID from the held duty
 };
 
 }  // namespace fancore

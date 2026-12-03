@@ -3,3 +3,4 @@
 include/secrets.h
 src/web_pages.h
 hwtest/include/hwtest_config.h
+.DS_Store
