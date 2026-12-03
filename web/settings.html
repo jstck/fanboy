@@ -115,7 +115,7 @@ const SELECTS = ["direction", "fanType"], CHECKS = ["allowStop", "pwmInvert"];
 const BOOL_SELECTS = ["ledOkOff"];  // true/false as a select
 
 $("ledLegend").innerHTML = CONDITIONS.map(([n, color, label]) =>
-  `<span style="white-space:nowrap; margin-right:14px">${dot(color)}${n === "ok" ? "All good (if not off)" : label.split(":")[0]}</span>`).join(" ");
+  `<span style="white-space:nowrap; margin-right:14px">${dot(color)}${n === "ok" ? "All OK (if not off)" : label.split(":")[0]}</span>`).join(" ");
 const form = $("form");
 
 $("schedBody").innerHTML = DAYS.map((d, i) =>

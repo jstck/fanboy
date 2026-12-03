@@ -21,7 +21,7 @@
       <div><div class="label">Fan</div><div class="value" id="duty">–</div><div class="sub" id="dutySub">&nbsp;</div></div>
       <div id="rpmTile" hidden><div class="label">Fan speed</div><div class="value" id="rpm">–</div><div class="sub" id="rpmSub">&nbsp;</div></div>
     </div>
-    <div class="problems" id="problems" hidden></div>
+    <div class="health" id="health" hidden></div>
     <div class="row" style="margin-top:14px">
       <div class="seg" id="modeSeg">
         <button data-mode="auto">Scheduled</button><button data-mode="on">On</button><button data-mode="off">Off</button>
@@ -55,12 +55,20 @@ const STATE = {
   standby: ["Standby", "idle"], fading_out: ["Fading out", "warn"], fault: ["Sensor fault", "bad"],
 };
 const MODE_HINT = { auto: "Runs during the weekly schedule (see Settings)", on: "Regulating now, ignoring the schedule", off: "Fans stopped" };
-const POLL_MS = 2000, HISTORY_MS = 60000, GAP_MS = 150000;
+const POLL_MS = 2000, LOST_MS = 5000, HISTORY_MS = 60000, GAP_MS = 150000;
 
+let lastOk = 0;  // time of the last status reply
 let hist = [], live = [], rangeH = 6, setpoint = null, seenTach = false;
 try { rangeH = +localStorage.getItem("rangeH") || 6; } catch (e) {}
 
 // ---------- status ----------
+// rows: [[colour, text], ...]; cls: "" (problem), "ok" or "stale".
+function showHealth(rows, cls) {
+  $("health").hidden = false;
+  $("health").className = "health " + cls;
+  $("health").innerHTML = rows.map(([color, text]) => `<div>${dot(color)}${text}</div>`).join("");
+}
+
 function renderStatus(s) {
   const [label, cls] = s.test && s.test.active ? ["Test mode (manual)", "warn"] : STATE[s.state] || [s.state, "idle"];
   $("state").textContent = label;
@@ -74,14 +82,14 @@ function renderStatus(s) {
   $("dutySub").textContent = s.kicking ? "kickstart" : s.health.holding ? "holding (sensor fault)"
     : Math.abs(s.target - s.duty) > 0.5 ? "→ " + Math.round(s.target) + " %" : "";
 
-  // Problems, each with the colour the LED shows for it (the LED shows the first).
+  // Active problems or "All OK", with the colours the LED uses (it shows the first).
   const detail = {
     sensor_fault: s.health.holding ? ": holding the last regulated duty" : s.active ? ": running at the sensor-fault duty" : "",
     no_time: s.health.clockFallback ? ": running as On, ignoring the schedule" : "",
   };
-  const probs = CONDITIONS.filter(c => s.health.problems.includes(c[0]));
-  $("problems").hidden = !probs.length;
-  $("problems").innerHTML = probs.map(([n, color, label]) => `<div>${dot(color)}${label}${detail[n] || ""}</div>`).join("");
+  const active = s.health.problems.length ? s.health.problems : ["ok"];
+  showHealth(CONDITIONS.filter(c => active.includes(c[0])).map(([n, color, label]) => [color, label + (detail[n] || "")]),
+    s.health.problems.length ? "" : "ok");
 
   // Fan speed: only once a tach signal has been seen (it's optional hardware).
   if (s.rpm > 0) seenTach = true;
@@ -95,23 +103,33 @@ function renderStatus(s) {
   $("meta").textContent = metaText(s);
 }
 
+// Grey, so old values don't look current. The next reply brings it all back.
+function showLost() {
+  $("state").textContent = "Offline";
+  $("state").className = "pill idle";
+  $("meta").textContent = "offline, retrying…";
+  showHealth([["var(--muted)", lastOk ? "Connection lost: showing values from " + new Date(lastOk).toLocaleTimeString()
+    : "No connection to the device"]], "stale");
+}
+
 async function pollStatus() {
   try {
-    const s = await api("/api/status");
+    const s = await api("/api/status", null, LOST_MS);
     renderStatus(s);
+    lastOk = Date.now();
     live.push({ t: Date.now(), temp: s.temp, duty: s.fanOn ? s.duty : 0, rpm: s.fanOn && s.rpm > 0 ? s.rpm : null,
       active: s.active || s.test.active });
     const cutoff = Date.now() - 24 * 3600e3;
     while (live.length && live[0].t < cutoff) live.shift();
     drawCharts();
   } catch (e) {
-    $("meta").textContent = "offline (" + e.message + ")";
+    if (Date.now() - lastOk >= LOST_MS) showLost();  // a single missed poll is nothing to report
   }
 }
 
 async function loadHistory() {
   try {
-    const h = await api("/api/history");
+    const h = await api("/api/history", null, 20000);
     const base = Date.now();
     hist = h.t.map((t, i) => ({ t: base - (h.now - t) * 1000, temp: h.temp[i], duty: h.duty[i],
       rpm: h.rpm ? h.rpm[i] : null, active: !!h.active[i] }));

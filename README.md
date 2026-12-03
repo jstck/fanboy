@@ -89,9 +89,9 @@ The onboard RGB LED shows the most important active condition, as a steady colou
 | blue | No WiFi |
 | yellow | No time sync 2 min after boot (running as *On*) |
 | cyan | Test mode (manual control) |
-| green, or off | All good |
+| green, or off | All OK |
 
-Under *Status LED* in Settings, set the brightness (default 20 %; the scale follows perceived brightness, 0 turns the LED off) and whether "all good" is green or dark. At boot it shows red, green, blue in turn. If it goes green, red, blue instead (a board with a different LED), change `STATUS_LED_ORDER` in `include/config.h`.
+Under *Status LED* in Settings, set the brightness (default 20 %; the scale follows perceived brightness, 0 turns the LED off) and whether "all OK" is green or dark. At boot it shows red, green, blue in turn. If it goes green, red, blue instead (a board with a different LED), change `STATUS_LED_ORDER` in `include/config.h`.
 
 ### Monitoring
 

@@ -3,9 +3,13 @@
 const $ = (id) => document.getElementById(id);
 
 // GET (no body) or POST JSON. Throws an Error with .status on HTTP errors.
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
-  const j = await r.json().catch(() => ({}));
+// timeoutMs: give up after this long. Without it, a request to a device that
+// lost power or WiFi can hang for minutes.
+async function api(path, body, timeoutMs) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  if (timeoutMs) opts.signal = AbortSignal.timeout(timeoutMs);
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(e => { if (e instanceof SyntaxError) return {}; throw e; });  // not JSON, or cut off
   if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
   return j;
 }
@@ -23,7 +27,7 @@ const CONDITIONS = [
   ["no_wifi", "#3b82f6", "No WiFi"],
   ["no_time", "#eab308", "No time sync"],
   ["test_mode", "#06b6d4", "Test mode: manual control"],
-  ["ok", "#22c55e", "All good"],
+  ["ok", "#22c55e", "All OK"],
 ];
 const dot = color => `<i class="dot" style="background:${color}"></i>`;
 
