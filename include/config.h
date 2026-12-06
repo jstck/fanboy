@@ -6,10 +6,10 @@
 // for anything that matters at boot. 8 = onboard RGB LED, 9 = BOOT button,
 // 12/13 = USB: not on the header anyway.
 #define PIN_DS18B20 0      // 1-wire data, 4.7k pull-up to 3.3V
-#define PIN_FAN_PWM 18     // 4-pin: to the open-collector driver for fan pin 4 (PWM)
+#define PIN_FAN_PWM 20     // 4-pin: to the open-collector driver for fan pin 4 (PWM)
                            // 2/3-pin: to the MOSFET that switches the fans' supply
 #define PIN_FAN_TACH 19    // from fan pin 3 (tach), pull-up to 3.3V. Optional
-#define PIN_FAN_SWITCH 20  // 4-pin: drives the transistor that switches the high-side
+#define PIN_FAN_SWITCH 18  // 4-pin: drives the transistor that switches the high-side
                            // P-MOSFET. Held off with 2/3-pin fans (fanType setting)
 
 // 1 if the switch GPIO goes HIGH to turn the fan supply on.

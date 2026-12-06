@@ -10,17 +10,26 @@ Board: Waveshare ESP32-C6-Zero. Fans: 12 V PC fans in parallel, either 4-pin (PW
 | What | GPIO | 4-pin fans | 2/3-pin fans |
 |---|---|---|---|
 | DS18B20 data | 0 | 4.7 kΩ pull-up to 3.3 V | same |
-| Fan PWM | 18 | Through an open-collector (inverting) transistor to the fans' PWM pin | To a low-side MOSFET switching the fans' supply |
+| Fan PWM | 20 | Through an open-collector (inverting) transistor to the fans' PWM pin | To a low-side MOSFET switching the fans' supply |
 | Fan tach | 19 | Pull-up to **3.3 V** (the C6 isn't 5 V tolerant). One fan's tach is enough | same |
-| Fan supply switch | 20 | Small transistor driving a high-side P-MOSFET in the fans' +12 V | Not used (held off) |
+| Fan supply switch | 18 | Small transistor driving a high-side P-MOSFET in the fans' +12 V | Not used (held off) |
 
 - PWM runs at 25 kHz, per the 4-pin fan spec. *Invert PWM output* (default on) matches the open-collector driver. Turn it off in Settings if the GPIO drives the PWM pin or MOSFET directly.
 - **4-pin fans** keep spinning at 0 % PWM, so the firmware switches the 12 V supply off whenever the fans should stop: when idle, and in standby with *Stop fans when not needed*.
 - **2/3-pin fans** run and stop by PWM alone. They may not start at low duty, so starting from standstill gives them a *kickstart*: a short burst at a higher duty (default 75 % for 0.5 s; bigger fans tend to need more). The tach reads garbage while the supply is PWMed. If a fan misbehaves at 25 kHz, try a low frequency (`FAN_PWM_FREQ_HZ` in `include/config.h`).
 - The tach is only for display. Nothing depends on it, so it can be left unconnected.
 - Keep the fans off during reset and boot, before the firmware drives the pins. For 4-pin: a pull-down on the switch transistor's base/gate, and a pull-up from the P-MOSFET gate to +12 V. With the switch off, the PWM pin floating at boot doesn't matter. For 2/3-pin: a pull-down on the MOSFET gate (a non-inverting driver), so the fans stay off until the firmware starts.
-- Add a bulk capacitor (100–470 µF) on the 12 V rail. Power the ESP32 from 12 V with a small buck converter, sharing GND.
 - Pins and timing constants live in `include/config.h`, along with notes on which C6-Zero pins to avoid.
+
+### Power
+
+Everything can run from one 12 V supply: the fans directly, and the ESP32 through a small buck converter, sharing GND.
+
+- **12 V rail:** add a bulk capacitor (100–470 µF) close to where the fans' supply is switched.
+- **ESP32:** set the buck converter to 5 V before connecting it, and feed the board's **5V** pin, not 3.3 V. The onboard regulator then filters the converter's ripple and tolerates an output that's a bit off. Power the DS18B20, and the pull-ups for its data line and the tach, from the board's 3.3 V pin.
+- **USB-C PD:** a PD trigger ("decoy") board set to 12 V works as the supply, but 12 V is optional in USB PD and many chargers don't offer it (the trigger board then typically gives 9 V or 5 V). Measure the output with the charger you'll use before connecting anything, and check that its 12 V current rating covers the fans plus the ESP32.
+- **USB without the 12 V supply** (e.g. for flashing): **disconnect the fans first.** USB power can leak backwards through the buck converter onto the 12 V rail, and the fans would then try to run from the USB port.
+- **USB with the 12 V supply connected** (e.g. for the serial console) is fine: the C6-Zero has a diode that keeps the 5V pin from feeding back into the USB port. Check the schematic if you use another board.
 
 ## Build and flash
 
