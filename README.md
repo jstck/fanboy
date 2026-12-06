@@ -10,9 +10,9 @@ Board: Waveshare ESP32-C6-Zero. Fans: 12 V PC fans in parallel, either 4-pin (PW
 | What | GPIO | 4-pin fans | 2/3-pin fans |
 |---|---|---|---|
 | DS18B20 data | 0 | 4.7 kΩ pull-up to 3.3 V | same |
-| Fan PWM | 18 | Through an open-collector (inverting) transistor to the fans' PWM pin | To a low-side MOSFET switching the fans' supply |
+| Fan PWM | 20 | Through an open-collector (inverting) transistor to the fans' PWM pin | To a low-side MOSFET switching the fans' supply |
 | Fan tach | 19 | Pull-up to **3.3 V** (the C6 isn't 5 V tolerant). One fan's tach is enough | same |
-| Fan supply switch | 20 | Small transistor driving a high-side P-MOSFET in the fans' +12 V | Not used (held off) |
+| Fan supply switch | 18 | Small transistor driving a high-side P-MOSFET in the fans' +12 V | Not used (held off) |
 
 - PWM runs at 25 kHz, per the 4-pin fan spec. *Invert PWM output* (default on) matches the open-collector driver. Turn it off in Settings if the GPIO drives the PWM pin or MOSFET directly.
 - **4-pin fans** keep spinning at 0 % PWM, so the firmware switches the 12 V supply off whenever the fans should stop: when idle, and in standby with *Stop fans when not needed*.
