@@ -1,0 +1,4 @@
+(sym_lib_table
+	(version 7)
+	(lib (name "fanboy")(type "KiCad")(uri "${KIPRJMOD}/fanboy.kicad_sym")(options "")(descr "Fanboy project symbols"))
+)
