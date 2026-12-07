@@ -31,6 +31,20 @@ Everything can run from one 12 V supply: the fans directly, and the ESP32 throug
 - **USB without the 12 V supply** (e.g. for flashing): **disconnect the fans first.** USB power can leak backwards through the buck converter onto the 12 V rail, and the fans would then try to run from the USB port.
 - **USB with the 12 V supply connected** (e.g. for the serial console) is fine: the C6-Zero has a diode that keeps the 5V pin from feeding back into the USB port. Check the schematic if you use another board.
 
+### Schematic
+
+[`schematics/`](schematics/) has an example circuit, as built for 4-pin fans, in two forms:
+- a KiCad 10 project (`fanboy.kicad_pro`). The ESP32-C6-Zero symbol is in the project's own library, `fanboy.kicad_sym`.
+- a PDF, [`fanboy.pdf`](schematics/fanboy.pdf), for viewing without KiCad.
+
+The circuit uses an IRF9540N P-MOSFET to switch the fans' 12 V and 2N3904 transistors to drive that MOSFET and the PWM pin. It also has an RC filter on the tach line and a 12 V → 5 V buck converter for the ESP32.
+
+The firmware isn't tied to this circuit. It works with a little bit of everything:
+- other transistors or driver stages. If the PWM output isn't inverted, turn off *Invert PWM output* in Settings. If the supply switch is active low, change `FAN_SWITCH_ACTIVE_HIGH`.
+- other pins or another ESP32-C6 board: set them in `include/config.h`.
+- 2/3-pin fans (see the table above).
+- no tach at all.
+
 ## Build and flash
 
 ```sh
