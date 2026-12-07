@@ -17,7 +17,7 @@ Board: Waveshare ESP32-C6-Zero. Fans: 12 V PC fans in parallel, either 4-pin (PW
 - PWM runs at 25 kHz, per the 4-pin fan spec. *Invert PWM output* (default on) matches the open-collector driver. Turn it off in Settings if the GPIO drives the PWM pin or MOSFET directly.
 - **4-pin fans** keep spinning at 0 % PWM, so the firmware switches the 12 V supply off whenever the fans should stop: when idle, and in standby with *Stop fans when not needed*.
 - **2/3-pin fans** run and stop by PWM alone. They may not start at low duty, so starting from standstill gives them a *kickstart*: a short burst at a higher duty (default 75 % for 0.5 s; bigger fans tend to need more). The tach reads garbage while the supply is PWMed. If a fan misbehaves at 25 kHz, try a low frequency (`FAN_PWM_FREQ_HZ` in `include/config.h`).
-- The tach is only for display. Nothing depends on it, so it can be left unconnected.
+- The tach is only for display. Nothing depends on it, so it can be left unconnected. If using multiple parallel fans, only one tach signal should be connected.
 - Keep the fans off during reset and boot, before the firmware drives the pins. For 4-pin: a pull-down on the switch transistor's base/gate, and a pull-up from the P-MOSFET gate to +12 V. With the switch off, the PWM pin floating at boot doesn't matter. For 2/3-pin: a pull-down on the MOSFET gate (a non-inverting driver), so the fans stay off until the firmware starts.
 - Pins and timing constants live in `include/config.h`, along with notes on which C6-Zero pins to avoid.
 
@@ -30,6 +30,21 @@ Everything can run from one 12 V supply: the fans directly, and the ESP32 throug
 - **USB-C PD:** a PD trigger ("decoy") board set to 12 V works as the supply, but 12 V is optional in USB PD and many chargers don't offer it (the trigger board then typically gives 9 V or 5 V). Measure the output with the charger you'll use before connecting anything, and check that its 12 V current rating covers the fans plus the ESP32.
 - **USB without the 12 V supply** (e.g. for flashing): **disconnect the fans first.** USB power can leak backwards through the buck converter onto the 12 V rail, and the fans would then try to run from the USB port.
 - **USB with the 12 V supply connected** (e.g. for the serial console) is fine: the C6-Zero has a diode that keeps the 5V pin from feeding back into the USB port. Check the schematic if you use another board.
+
+### Schematic
+
+[`schematics/`](schematics/) has an example circuit, as built for 4-pin fans, in two forms:
+- a KiCad 10 project (`fanboy.kicad_pro`). The ESP32-C6-Zero symbol is in the project's own library, `fanboy.kicad_sym`.
+- a PDF, [`fanboy.pdf`](schematics/fanboy.pdf), for viewing without KiCad.
+
+The circuit uses an IRF9540N P-MOSFET to switch the fans' 12 V and 2N3904 transistors to drive that MOSFET and the PWM pin. It also has an RC filter on the tach line and a 12 V → 5 V buck converter for the ESP32.
+
+The firmware isn't tied to this circuit. It works with a little bit of everything:
+- other transistors or driver stages. If the PWM output isn't inverted, turn off *Invert PWM output* in Settings. If the supply switch is active low, change `FAN_SWITCH_ACTIVE_HIGH`.
+- other pins or another ESP32-C6 board: set them in `include/config.h`.
+- other ESP32 variants, just adapt `platformio.ini` to match.
+- 2/3-pin fans (see the table above), typically with an N-channel mosfet as a low-side switch.
+- no tach at all. It is only used for information (see how fast turns, and show status if it unexpectedly stops).
 
 ## Build and flash
 
