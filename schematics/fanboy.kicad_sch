@@ -2903,6 +2903,12 @@
 		(uuid "e58804cb-653d-5553-a3a1-6ad69065a8b6")
 	)
 	(junction
+		(at 59.69 52.07)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "0a4aa72a-be15-43d8-88b0-f6a1ece7131e")
+	)
+	(junction
 		(at 182.88 68.58)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -3009,6 +3015,16 @@
 			(type default)
 		)
 		(uuid "057bbe4a-76fc-4509-be95-626f8b7de528")
+	)
+	(wire
+		(pts
+			(xy 49.53 52.07) (xy 59.69 52.07)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "18eb5ef5-d7af-43f3-8a95-c6d68754e4ce")
 	)
 	(wire
 		(pts
@@ -3222,6 +3238,16 @@
 	)
 	(wire
 		(pts
+			(xy 49.53 53.34) (xy 49.53 52.07)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "5a1f1054-5ccd-478f-a55f-3ce1ed9df798")
+	)
+	(wire
+		(pts
 			(xy 175.26 81.28) (xy 167.64 81.28)
 		)
 		(stroke
@@ -3282,7 +3308,7 @@
 	)
 	(wire
 		(pts
-			(xy 59.69 53.34) (xy 59.69 50.8)
+			(xy 59.69 53.34) (xy 59.69 52.07)
 		)
 		(stroke
 			(width 0)
@@ -3329,6 +3355,16 @@
 			(type default)
 		)
 		(uuid "9804ec28-027b-4338-a8ec-661a91e6023e")
+	)
+	(wire
+		(pts
+			(xy 59.69 52.07) (xy 59.69 50.8)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "afb02857-e70d-4c04-a645-303a0605bce2")
 	)
 	(wire
 		(pts
@@ -3481,7 +3517,7 @@
 		(uuid "ffab14dd-c4eb-5a9d-aee3-59ce2258fb8d")
 	)
 	(label "FAN_SW"
-		(at 142.24 91.44 180)
+		(at 139.7 91.44 180)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -3742,7 +3778,7 @@
 				)
 			)
 		)
-		(property "Value" "1k"
+		(property "Value" "2.2k"
 			(at 153.67 139.7 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4051,25 +4087,25 @@
 		(dnp no)
 		(uuid "202b55bb-7364-55b5-8824-e4437a5f5b07")
 		(property "Reference" "R4"
-			(at 148.59 95.25 0)
+			(at 144.526 95.504 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left)
+				(justify right)
 			)
 		)
 		(property "Value" "100k"
-			(at 148.59 97.79 0)
+			(at 144.526 98.044 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify left)
+				(justify right)
 			)
 		)
 		(property "Footprint" ""
@@ -5517,6 +5553,83 @@
 		)
 	)
 	(symbol
+		(lib_id "power:PWR_FLAG")
+		(at 49.53 53.34 180)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "bd214162-982c-42c1-96a6-964547c4539b")
+		(property "Reference" "#FLG02"
+			(at 49.53 55.245 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "PWR_FLAG"
+			(at 49.53 57.15 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 49.53 53.34 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 49.53 53.34 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "Special symbol for telling ERC where power comes from"
+			(at 49.53 53.34 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "dece34d4-9ab3-44c7-bee7-37d4417bccee")
+		)
+		(instances
+			(project "fanboy"
+				(path "/cb43714c-4690-52ba-9eb3-578f51846271"
+					(reference "#FLG02")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "Device:R")
 		(at 167.64 74.93 0)
 		(unit 1)
@@ -6151,28 +6264,27 @@
 		(on_board yes)
 		(in_pos_files yes)
 		(dnp no)
-		(fields_autoplaced yes)
 		(uuid "f7f57273-63d2-4953-a2db-ef8ddde67dd9")
 		(property "Reference" "C2"
-			(at 148.59 139.7062 0)
+			(at 143.256 140.208 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify right)
+				(justify left)
 			)
 		)
 		(property "Value" "10n"
-			(at 148.59 142.2462 0)
+			(at 143.256 142.748 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
 				(font
 					(size 1.27 1.27)
 				)
-				(justify right)
+				(justify left)
 			)
 		)
 		(property "Footprint" ""
