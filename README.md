@@ -33,11 +33,28 @@ Everything can run from one 12 V supply: the fans directly, and the ESP32 throug
 
 ### Schematic
 
-[`schematics/`](schematics/) has an example circuit, as built for 4-pin fans, in two forms:
+[`schematics/`](schematics/) has an example circuit for a typical use case (4-pin fans on a 12 V supply). It is an example, not the only way to build this: adapt it to your fans, supply and parts. It comes in two forms:
 - a KiCad 10 project (`fanboy.kicad_pro`). The ESP32-C6-Zero symbol is in the project's own library, `fanboy.kicad_sym`.
 - a PDF, [`fanboy.pdf`](schematics/fanboy.pdf), for viewing without KiCad.
 
 The circuit uses an IRF9540N P-MOSFET to switch the fans' 12 V and 2N3904 transistors to drive that MOSFET and the PWM pin. It also has an RC filter on the tach line and a 12 V → 5 V buck converter for the ESP32.
+
+#### Component selection
+
+The same notes are in the schematic.
+
+**Q1 (P-channel MOSFET, fan supply switch).** The IRF9540N is just an example and is really overkill. Requirements:
+- Vds rated at least -30 V (margin on a 12 V supply).
+- Vgs rated ±20 V, since the gate is driven the full 12 V below the source.
+- Decently low Rds(on) at Vgs = -10 V. Losses are I² × Rds(on), so make sure it handles the current and thermal load of the fans with some margin. Fans without "soft start" often draw a bigger current at start-up.
+
+Examples:
+- TO-220: IRF9540N, IRF9Z34N, IRF4905, IRF9530N
+- SOT-23: AO3407A, IRLML9301
+
+Avoid parts rated only ±12 V Vgs (e.g. AO3401A, IRLML6402), unless you modify the gate driver (such as with a voltage divider) to limit the Vgs swing.
+
+**Q2, Q3 (switch and PWM drivers).** Plenty of small-signal NPN transistors will work, such as 2N3904, 2N4401, 2N2222, BC547, BC337, 2SC1815 or S8050. Use whatever you have. Check the datasheet for the pinout: it varies between types, and sometimes between manufacturers of the same type (like the 2N2222).
 
 The firmware isn't tied to this circuit. It works with a little bit of everything:
 - other transistors or driver stages. If the PWM output isn't inverted, turn off *Invert PWM output* in Settings. If the supply switch is active low, change `FAN_SWITCH_ACTIVE_HIGH`.
