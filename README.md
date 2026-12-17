@@ -143,6 +143,56 @@ Under *Monitoring* in Settings, enter a ping URL from [healthchecks.io](https://
 - Each ping carries a short status summary (problems, temperature, duty, RPM, state, uptime, WiFi). The first ping after boot also gives the reset reason, such as "crash" or "brownout".
 - At most one automatic ping per minute; a failed one is retried after a minute. HTTPS certificates are verified. *Send ping now* sends one straight away.
 
+### Home Assistant
+
+For monitoring only (control stays on the device), [Home Assistant](https://www.home-assistant.io) can read the status from `/api/status` with its built-in RESTful integration. The device needs no setup for this and nothing extra is installed on it. Add this to `configuration.yaml`, then check the configuration and restart:
+
+```yaml
+rest:
+  - resource: http://fanboy.local/api/status   # or the device's IP address
+    scan_interval: 60
+    sensor:
+      - name: Fanboy temperature
+        unique_id: fanboy_temperature
+        value_template: "{{ value_json.temp }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+      - name: Fanboy fan duty
+        unique_id: fanboy_fan_duty
+        value_template: "{{ value_json.duty }}"
+        unit_of_measurement: "%"
+        state_class: measurement
+      - name: Fanboy fan speed
+        unique_id: fanboy_fan_speed
+        value_template: "{{ value_json.rpm }}"
+        unit_of_measurement: "rpm"
+        state_class: measurement
+      - name: Fanboy setpoint
+        unique_id: fanboy_setpoint
+        value_template: "{{ value_json.setpoint }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+      - name: Fanboy mode
+        unique_id: fanboy_mode
+        value_template: "{{ value_json.mode }}"
+      - name: Fanboy state
+        unique_id: fanboy_state
+        value_template: "{{ value_json.state }}"
+    binary_sensor:
+      - name: Fanboy problem
+        unique_id: fanboy_problem
+        value_template: "{{ value_json.health.problems | length > 0 }}"
+        device_class: problem
+```
+
+- The temperature is `null` (shown as unknown) during a sensor fault. The fan speed is 0 without a tach signal.
+- If the device or its WiFi is down, the entities become unavailable. That is a useful alert in itself.
+- Home Assistant keeps long-term history, unlike the 24 h in RAM on the device.
+- Keep the interval at 30 s or more, and use the IP address (ideally a DHCP reservation) if `fanboy.local` doesn't resolve from Home Assistant.
+- The API has no authentication, same as the web UI, so keep the device on a trusted network.
+- Other fields are in the same JSON, for example `rssi`, `uptime` and `health.condition`. Open `/api/status` in a browser to see them all.
+
 ### Test page
 
 <http://fanboy.local/test> shows the temperature, the sensor's ID, fan RPM and tach, and the fan output. Use it to check the hardware and try fan speeds by hand.
